@@ -12,7 +12,7 @@ import { SITE } from "@/lib/site";
  */
 /** Must match TikTok Developer Portal + iOS Associated Domains / AASA. */
 export const TIKTOK_REDIRECT_URI = `https://easyclip.coinpang.org/tiktok/callback`;
-export const TIKTOK_SCOPES = ["user.info.basic", "video.publish"];
+export const TIKTOK_SCOPES = ["user.info.basic", "video.upload", "video.publish"];
 
 const TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
 
