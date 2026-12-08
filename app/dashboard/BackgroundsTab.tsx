@@ -120,26 +120,14 @@ export default function BackgroundsTab({ initialCatalog }: Props) {
                 id
                 <input value={selected.id} readOnly style={{ ...ui.input, opacity: 0.6 }} />
               </label>
-              {(["ko", "en", "ja", "zh"] as const).map((lang) => (
-                <label key={lang} style={ui.fieldLabel}>
-                  이름 ({lang})
-                  <input
-                    value={selected.titles?.[lang] ?? (lang === "ko" ? selected.title : "")}
-                    onChange={(e) => {
-                      const titles = {
-                        en: selected.titles?.en ?? "",
-                        ko: selected.titles?.ko ?? selected.title,
-                        ja: selected.titles?.ja ?? "",
-                        zh: selected.titles?.zh ?? "",
-                        [lang]: e.target.value,
-                      };
-                      // `title` stays the Korean name for older app builds.
-                      patchSelected({ titles, title: titles.ko });
-                    }}
-                    style={ui.input}
-                  />
-                </label>
-              ))}
+              <label style={ui.fieldLabel}>
+                이름
+                <input
+                  value={selected.title}
+                  onChange={(e) => patchSelected({ title: e.target.value })}
+                  style={ui.input}
+                />
+              </label>
               <label style={ui.fieldLabel}>
                 imageUrl
                 <input
