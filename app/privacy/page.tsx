@@ -175,7 +175,7 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="8. Anonymous usage analytics">
+      <Section title="8. Usage analytics and crash reports">
         <p>
           To improve the product, the app may send anonymous data to our server: a
           random install ID, platform (iOS/Android), app version, event names (for
@@ -184,6 +184,27 @@ export default function PrivacyPage() {
           contacts, video or text content, or Google account data in this analytics
           stream. This data is used for aggregate statistics only and is deleted
           after at most two years.
+        </p>
+        <p>
+          The app also uses <strong>Google Analytics for Firebase</strong> with the
+          same event names. Google receives an app instance identifier, device
+          model, operating system and app version, language, approximate country or
+          region derived from your IP address, and session information. We do not
+          send your name, email, account ID, videos, or text to Google Analytics.
+          Ad personalization signals are turned off, the data is not used to track
+          you across other companies&apos; apps or websites, and on iOS the app
+          does not request the advertising identifier for analytics. Google
+          processes this data as our service provider under the{" "}
+          <a href="https://firebase.google.com/support/privacy" style={link}>
+            Firebase privacy terms
+          </a>
+          ; we keep it for up to 14 months.
+        </p>
+        <p>
+          If the app crashes, <strong>Firebase Crashlytics</strong> sends a crash
+          report (stack trace, device model, operating system and app version, and
+          an installation identifier) so we can fix the problem. Crash reports do
+          not include your videos or text.
         </p>
       </Section>
 

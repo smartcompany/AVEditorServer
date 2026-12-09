@@ -26,6 +26,8 @@ export type BackgroundCatalog = {
 };
 
 const DEFAULT_MS = 5000;
+/** Length of every motion MP4 (make_motion_backgrounds.py SECONDS). */
+const MOTION_LOOP_MS = 10000;
 
 /** Still: <name>.jpg master + <name>_preview.jpg (client/tool/make_backgrounds.py). */
 function bg(id: string, title: string, name: string): BackgroundCatalogItem {
@@ -46,7 +48,8 @@ function motion(id: string, title: string, name: string): BackgroundCatalogItem 
     title,
     imageUrl: `backgrounds/motion_${name}.mp4`,
     previewUrl: `backgrounds/motion_${name}_preview.webp`,
-    defaultDurationMs: DEFAULT_MS,
+    // The whole seamless loop: back-to-back copies join without a jump.
+    defaultDurationMs: MOTION_LOOP_MS,
     animated: true,
   };
 }
