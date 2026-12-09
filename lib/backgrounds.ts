@@ -1,16 +1,22 @@
 /**
  * Server-driven timeline background templates (prologue / epilogue stills).
- * Images live under /public/backgrounds and are mirrored into the Flutter bundle.
+ * Square masters live under /public/backgrounds (rendered by
+ * client/tool/make_backgrounds.py and make_motion_backgrounds.py).
  */
 
 export type BackgroundCatalogItem = {
   id: string;
   title: string;
-  /** Relative to site origin, e.g. backgrounds/stars.png */
+  /**
+   * 1920x1920 square master, relative to site origin (e.g.
+   * backgrounds/stars.jpg). The app center-crops it to the project frame.
+   */
   imageUrl: string;
   previewUrl?: string;
-  /** Hold length when inserted as an image clip. */
+  /** Hold length for stills; starting clip length for motion. */
   defaultDurationMs: number;
+  /** Motion background: imageUrl is a seamless 10 s MP4 loop. */
+  animated?: boolean;
 };
 
 export type BackgroundCatalog = {
@@ -21,47 +27,60 @@ export type BackgroundCatalog = {
 
 const DEFAULT_MS = 5000;
 
-function bg(
-  id: string,
-  title: string,
-  file: string,
-  durationMs = DEFAULT_MS,
-): BackgroundCatalogItem {
-  const imageUrl = `backgrounds/${file}`;
+/** Still: <name>.jpg master + <name>_preview.jpg (client/tool/make_backgrounds.py). */
+function bg(id: string, title: string, name: string): BackgroundCatalogItem {
   return {
     id,
     title,
-    imageUrl,
-    previewUrl: imageUrl,
-    defaultDurationMs: durationMs,
+    imageUrl: `backgrounds/${name}.jpg`,
+    previewUrl: `backgrounds/${name}_preview.jpg`,
+    defaultDurationMs: DEFAULT_MS,
+  };
+}
+
+/** Motion: motion_<name>.mp4 master + animated WebP preview
+ *  (client/tool/make_motion_backgrounds.py). */
+function motion(id: string, title: string, name: string): BackgroundCatalogItem {
+  return {
+    id,
+    title,
+    imageUrl: `backgrounds/motion_${name}.mp4`,
+    previewUrl: `backgrounds/motion_${name}_preview.webp`,
+    defaultDurationMs: DEFAULT_MS,
+    animated: true,
   };
 }
 
 /** Seed list — original procedural art (not iMovie assets). */
 export const BACKGROUND_SEED_ITEMS: BackgroundCatalogItem[] = [
-  bg("bg_curtain", "Curtain", "curtain.png"),
-  bg("bg_organic", "Organic", "organic.png"),
-  bg("bg_blob", "Blob", "blob.png"),
-  bg("bg_underwater", "Underwater", "underwater.png"),
-  bg("bg_gradient", "Gradient", "gradient.png"),
-  bg("bg_industrial", "Industrial", "industrial.png"),
-  bg("bg_pinstripe", "Pinstripe", "pinstripe.png"),
-  bg("bg_stars", "Stars", "stars.png"),
-  bg("bg_retro", "Retro", "retro.png"),
-  bg("bg_paper", "Paper", "paper.png"),
-  bg("bg_silk_orange", "Silk – Orange", "silk_orange.png"),
-  bg("bg_silk_beige", "Silk – Beige", "silk_beige.png"),
-  bg("bg_abstract", "Abstract", "abstract.png"),
-  bg("bg_checker", "Checker", "checker.png"),
-  bg("bg_circles", "Circles", "circles.png"),
-  bg("bg_cubes", "Cubes", "cubes.png"),
-  bg("bg_diagonal", "Diagonal", "diagonal.png"),
-  bg("bg_dots", "Dots", "dots.png"),
-  bg("bg_mosaic", "Mosaic", "mosaic.png"),
-  bg("bg_triangles", "Triangles", "triangles.png"),
+  motion("bg_motion_curtain", "Curtain (Motion)", "curtain"),
+  motion("bg_motion_organic", "Organic (Motion)", "organic"),
+  motion("bg_motion_blob", "Blob (Motion)", "blob"),
+  motion("bg_motion_underwater", "Underwater (Motion)", "underwater"),
+  motion("bg_motion_gradient", "Gradient (Motion)", "gradient"),
+  bg("bg_curtain", "Curtain", "curtain"),
+  bg("bg_organic", "Organic", "organic"),
+  bg("bg_blob", "Blob", "blob"),
+  bg("bg_underwater", "Underwater", "underwater"),
+  bg("bg_gradient", "Gradient", "gradient"),
+  bg("bg_industrial", "Industrial", "industrial"),
+  bg("bg_pinstripe", "Pinstripe", "pinstripe"),
+  bg("bg_stars", "Stars", "stars"),
+  bg("bg_retro", "Retro", "retro"),
+  bg("bg_paper", "Paper", "paper"),
+  bg("bg_silk_orange", "Silk – Orange", "silk_orange"),
+  bg("bg_silk_beige", "Silk – Beige", "silk_beige"),
+  bg("bg_abstract", "Abstract", "abstract"),
+  bg("bg_checker", "Checker", "checker"),
+  bg("bg_circles", "Circles", "circles"),
+  bg("bg_cubes", "Cubes", "cubes"),
+  bg("bg_diagonal", "Diagonal", "diagonal"),
+  bg("bg_dots", "Dots", "dots"),
+  bg("bg_mosaic", "Mosaic", "mosaic"),
+  bg("bg_triangles", "Triangles", "triangles"),
 ];
 
-export const BACKGROUND_CATALOG_SEED_VERSION = 0;
+export const BACKGROUND_CATALOG_SEED_VERSION = 2;
 
 export function buildBackgroundCatalog(baseUrl: string): BackgroundCatalog {
   const normalized = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
