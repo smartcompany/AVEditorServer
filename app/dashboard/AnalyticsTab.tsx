@@ -33,7 +33,7 @@ type AnalyticsData = {
 };
 
 type Props = {
-  mode: "revenue" | "funnel";
+  mode: "revenue" | "funnel" | "ai";
 };
 
 const RANGES = [7, 30, 90] as const;
@@ -107,7 +107,13 @@ export default function AnalyticsTab({ mode }: Props) {
   const header = (
     <div style={ui.tabHeader}>
       <div>
-        <h1 style={ui.h1}>{mode === "revenue" ? "수익 (구독 · 광고)" : "사용자 흐름"}</h1>
+        <h1 style={ui.h1}>
+          {mode === "revenue"
+            ? "수익 (구독 · 광고)"
+            : mode === "ai"
+              ? "AI 사용량 (자동 자막)"
+              : "사용자 흐름"}
+        </h1>
         <p style={ui.sub}>
           최근 {days}일 · {platform || "전체 플랫폼"} · 디버그 빌드 이벤트는 제외됨
         </p>
@@ -172,6 +178,28 @@ export default function AnalyticsTab({ mode }: Props) {
     );
   }
 
+  if (mode === "ai") {
+    const done = ev("auto_captions_generated");
+    const failed = ev("auto_captions_failed");
+    return (
+      <div>
+        {header}
+        <div style={ui.cards}>
+          <Card
+            label="자동 자막 완료"
+            value={done}
+            sub={`${inst("auto_captions_generated")}명 · 실패 ${failed}`}
+          />
+        </div>
+        {data.captionsApi ? (
+          <CaptionsCostPanel api={data.captionsApi} />
+        ) : (
+          <p style={ui.muted}>서버가 아직 비용 집계를 보내지 않습니다.</p>
+        )}
+      </div>
+    );
+  }
+
   if (mode === "revenue") {
     const sheet = ev("premium_sheet_shown");
     const choicePro = ev("premium_choice_pro");
@@ -217,8 +245,6 @@ export default function AnalyticsTab({ mode }: Props) {
             점검할 신호입니다.
           </p>
         </div>
-
-        {data.captionsApi && <CaptionsCostPanel api={data.captionsApi} />}
 
         <div style={{ ...ui.panel, marginTop: 16 }}>
           <h3 style={{ ...ui.h3, marginTop: 0 }}>일별</h3>
