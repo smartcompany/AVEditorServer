@@ -7,14 +7,16 @@ type TotalRow = { event: string; events: number; installs: number };
 type DailyRow = { day: string; event: string; events: number; installs: number };
 type TopRow = { item_id: string; premium: boolean; events: number; installs: number };
 type Funnel = { event: string; label: string }[];
-type CaptionBucket = {
+export type CaptionBucket = {
   calls: number;
   seconds: number;
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
+  credits: number;
+  creditCalls: number;
 };
-type CaptionsApi = CaptionBucket & {
+export type CaptionsApi = CaptionBucket & {
   installs: number;
   debug: CaptionBucket;
   truncated: boolean;
@@ -29,11 +31,10 @@ type AnalyticsData = {
   daily: DailyRow[];
   topTransitions: TopRow[];
   topText: TopRow[];
-  captionsApi?: CaptionsApi;
 };
 
 type Props = {
-  mode: "revenue" | "funnel" | "ai";
+  mode: "revenue" | "funnel";
 };
 
 const RANGES = [7, 30, 90] as const;
@@ -107,13 +108,7 @@ export default function AnalyticsTab({ mode }: Props) {
   const header = (
     <div style={ui.tabHeader}>
       <div>
-        <h1 style={ui.h1}>
-          {mode === "revenue"
-            ? "수익 (구독 · 광고)"
-            : mode === "ai"
-              ? "AI 사용량 (자동 자막)"
-              : "사용자 흐름"}
-        </h1>
+        <h1 style={ui.h1}>{mode === "revenue" ? "수익 (구독 · 광고)" : "사용자 흐름"}</h1>
         <p style={ui.sub}>
           최근 {days}일 · {platform || "전체 플랫폼"} · 디버그 빌드 이벤트는 제외됨
         </p>
@@ -174,28 +169,6 @@ export default function AnalyticsTab({ mode }: Props) {
       <div>
         {header}
         <p style={ui.muted}>불러오는 중…</p>
-      </div>
-    );
-  }
-
-  if (mode === "ai") {
-    const done = ev("auto_captions_generated");
-    const failed = ev("auto_captions_failed");
-    return (
-      <div>
-        {header}
-        <div style={ui.cards}>
-          <Card
-            label="자동 자막 완료"
-            value={done}
-            sub={`${inst("auto_captions_generated")}명 · 실패 ${failed}`}
-          />
-        </div>
-        {data.captionsApi ? (
-          <CaptionsCostPanel api={data.captionsApi} />
-        ) : (
-          <p style={ui.muted}>서버가 아직 비용 집계를 보내지 않습니다.</p>
-        )}
       </div>
     );
   }
@@ -419,7 +392,7 @@ function usd(v: number): string {
 }
 
 /** Estimated Gemini cost of auto captions (server-recorded per call). */
-function CaptionsCostPanel({ api }: { api: CaptionsApi }) {
+export function CaptionsCostPanel({ api }: { api: CaptionsApi }) {
   const minutes = api.seconds / 60;
   const perCall = api.calls ? api.costUsd / api.calls : 0;
   const perMinute = minutes ? api.costUsd / minutes : 0;
@@ -474,7 +447,7 @@ function CaptionsCostPanel({ api }: { api: CaptionsApi }) {
       )}
       <p style={ui.muted}>
         서버가 Gemini 응답의 실제 토큰 수로 호출마다 계산합니다 (gemini-3.1-flash-lite, 입력 $0.50 ·
-        출력 $1.50 / 100만 토큰, 입력은 오디오 단가로 넉넉히 계산). 플랫폼 필터를 따르며, 디버그
+        출력 $1.50 / 100만 토큰, 입력은 오디오 단가로 넉넉히 계산). 디버그
         빌드 호출은 위 합계에서 빼고 따로 표시합니다
         {api.debug.calls > 0
           ? `: ${api.debug.calls}회 · ${usd(api.debug.costUsd)}`

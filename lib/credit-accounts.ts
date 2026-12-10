@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from "./supabase";
 import {
   costFor,
+  featureCost,
   monthlyCreditsFor,
   totalCost,
   type CreditItemKind,
@@ -215,6 +216,87 @@ export async function spendCredits(
   const ref = items.map((i) => `${i.kind}:${i.id}`).join(",");
   await ledger(account.id, -cost, "spend_export", ref.slice(0, 500));
   return { account: data as CreditAccount, cost, skipped: false };
+}
+
+/**
+ * Charges [featureId]'s dashboard cost (auto captions, …). Throws
+ * insufficient_credits (402) with need/balance when short.
+ */
+export async function spendFeature(
+  deviceKey: string,
+  featureId: string,
+): Promise<{ account: CreditAccount; cost: number }> {
+  const [account, plansConfig] = await Promise.all([
+    bootstrapAccount(deviceKey),
+    getPlansConfig(),
+  ]);
+  const cost = featureCost(featureId, plansConfig);
+  if (cost <= 0) return { account, cost: 0 };
+  if (account.balance < cost) {
+    const err = new Error("insufficient_credits") as Error & {
+      status: number;
+      need: number;
+      balance: number;
+    };
+    err.status = 402;
+    err.need = cost;
+    err.balance = account.balance;
+    throw err;
+  }
+  const sb = getSupabaseAdmin();
+  const { data, error } = await sb
+    .from("aveditor_credit_accounts")
+    .update({
+      balance: account.balance - cost,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", account.id)
+    .eq("balance", account.balance) // optimistic
+    .select(ACCOUNT_COLS)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    const err = new Error("concurrent_update") as Error & { status: number };
+    err.status = 409;
+    throw err;
+  }
+  await ledger(account.id, -cost, "spend_feature", featureId);
+  return { account: data as CreditAccount, cost };
+}
+
+/** Gives back a [spendFeature] charge when the feature failed. */
+export async function refundFeature(
+  accountId: string,
+  cost: number,
+  featureId: string,
+): Promise<number | null> {
+  if (cost <= 0) return null;
+  const sb = getSupabaseAdmin();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: row, error: readError } = await sb
+      .from("aveditor_credit_accounts")
+      .select("balance")
+      .eq("id", accountId)
+      .single();
+    if (readError) throw readError;
+    const balance = (row as { balance: number }).balance;
+    const { data, error } = await sb
+      .from("aveditor_credit_accounts")
+      .update({
+        balance: balance + cost,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", accountId)
+      .eq("balance", balance)
+      .select("balance")
+      .maybeSingle();
+    if (error) throw error;
+    if (data) {
+      await ledger(accountId, cost, "refund_feature", featureId);
+      return (data as { balance: number }).balance;
+    }
+  }
+  throw new Error("refund_conflict");
 }
 
 /** Merge device account into firebase uid (sum balances, prefer richer tier). */

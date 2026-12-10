@@ -1,6 +1,7 @@
 /** EasyClip credit economy helpers. Plan allotments live in plans-config. */
 
 import {
+  defaultFeatureCosts,
   defaultPlansConfig,
   type PlansConfig,
   type PlanTier as PlansConfigTier,
@@ -9,36 +10,10 @@ import {
 export const STARTING_CREDITS = 100;
 export const AD_REWARD_CREDITS = 25;
 
-export const DEFAULT_TRANSITION_COST = 40;
-export const HEAVY_TRANSITION_COST = 50;
-export const DEFAULT_TEXT_COST = 25;
-export const STYLE_TEXT_COST = 30;
-
 /** Seed monthly allotments (overridden by dashboard-saved plans/config.json). */
 export const PLUS_MONTHLY_CREDITS = 500;
 export const PRO_MONTHLY_CREDITS = 1500;
 export const STUDIO_MONTHLY_CREDITS = 4000;
-
-const HEAVY_TRANSITIONS = new Set([
-  "cube",
-  "mosaic",
-  "puzzleleft",
-  "puzzleright",
-  "crosszoom",
-  "ripple",
-]);
-
-const STYLE_TEXTS = new Set([
-  "effect_neon_pink",
-  "effect_neon_blue",
-  "effect_gold",
-  "effect_fire",
-  "effect_ice",
-  "pack_neon_pink",
-  "pack_gold_title",
-  "pack_frost",
-  "pack_cyber",
-]);
 
 export type CreditItemKind = "transition" | "text";
 
@@ -71,13 +46,18 @@ export function monthlyCreditsFor(
   return plan?.monthlyCredits ?? 0;
 }
 
-export function costFor(kind: CreditItemKind, id: string): number {
-  if (kind === "transition") {
-    return HEAVY_TRANSITIONS.has(id)
-      ? HEAVY_TRANSITION_COST
-      : DEFAULT_TRANSITION_COST;
-  }
-  return STYLE_TEXTS.has(id) ? STYLE_TEXT_COST : DEFAULT_TEXT_COST;
+/**
+ * Transitions and text effects no longer cost credits (unlocked by plan or
+ * an ad); credits are for features in CREDIT_FEATURES (auto captions).
+ */
+export function costFor(_kind: CreditItemKind, _id: string): number {
+  return 0;
+}
+
+/** Credits [featureId] costs per use (dashboard-set), 0 when unknown. */
+export function featureCost(featureId: string, config?: PlansConfig): number {
+  const costs = config?.economy.featureCosts ?? defaultFeatureCosts();
+  return Math.max(0, Math.floor(costs[featureId] ?? 0));
 }
 
 export function costMap(config?: PlansConfig): {
@@ -87,6 +67,7 @@ export function costMap(config?: PlansConfig): {
   adReward: number;
   startingCredits: number;
   monthlyCredits: Record<Exclude<PlanTier, "free">, number>;
+  features: Record<string, number>;
 } {
   const cfg = config ?? defaultPlansConfig();
   const transitions: Record<string, number> = {};
@@ -128,7 +109,8 @@ export function costMap(config?: PlansConfig): {
   return {
     transitions,
     texts,
-    defaults: { transition: DEFAULT_TRANSITION_COST, text: DEFAULT_TEXT_COST },
+    defaults: { transition: 0, text: 0 },
+    features: { ...cfg.economy.featureCosts },
     adReward: cfg.economy.adRewardCredits,
     startingCredits: cfg.economy.startingCredits,
     monthlyCredits: {

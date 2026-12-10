@@ -6,6 +6,7 @@ import type { TextTemplatePackCatalog } from "@/lib/catalog";
 import type { PlansConfig } from "@/lib/plans-config";
 import type { TransitionCatalogDto } from "@/lib/transitions";
 import AnalyticsTab from "./AnalyticsTab";
+import CreditsTab from "./CreditsTab";
 import BackgroundsTab from "./BackgroundsTab";
 import PlansTab from "./PlansTab";
 import PushTab from "./PushTab";
@@ -25,7 +26,7 @@ const TABS = [
   { id: "subscriptions", label: "구독" },
   { id: "revenue", label: "수익 (구독·광고)" },
   { id: "funnel", label: "사용자 흐름" },
-  { id: "aiUsage", label: "AI 사용량" },
+  { id: "credits", label: "크레딧 · AI" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -114,7 +115,7 @@ export default function DashboardClient({
       {tab === "subscriptions" && <SubscriptionsTab />}
       {tab === "revenue" && <AnalyticsTab mode="revenue" />}
       {tab === "funnel" && <AnalyticsTab mode="funnel" />}
-      {tab === "aiUsage" && <AnalyticsTab mode="ai" />}
+      {tab === "credits" && <CreditsTab />}
     </div>
   );
 }

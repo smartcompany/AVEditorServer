@@ -9,7 +9,10 @@ import {
   isValidAppKey,
   transcribeAudio,
 } from "@/lib/captions";
+import { refundFeature, spendFeature } from "@/lib/credit-accounts";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
+
+const FEATURE_ID = "auto_captions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +27,11 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  * `Content-Type: audio/mp4`. Query: `lang` (`ko`, `en`, … or omitted = auto).
  * Body: the audio bytes (≤ 5 min). Returns `{ language, cues: [{start, end,
  * text}] }` with times in seconds from the start of the audio.
+ *
+ * `x-pay: credits` (+ `x-install-id`, the credit device key) charges the
+ * dashboard-set auto captions cost first and refunds it if recognition
+ * fails; the response then carries `balance`. 402 `insufficient_credits`
+ * with `need` / `balance` when short. Otherwise the app showed an ad.
  */
 export async function POST(request: Request) {
   if (!isValidAppKey(request.headers.get("x-app-key"))) {
@@ -58,6 +66,41 @@ export async function POST(request: Request) {
   const language =
     langParam && /^[a-z]{2}$/.test(langParam) ? langParam : null;
 
+  const payWithCredits = request.headers.get("x-pay") === "credits";
+  let charge: { accountId: string; cost: number; balance: number } | null =
+    null;
+  if (payWithCredits) {
+    const deviceKey = request.headers.get("x-install-id")?.trim() ?? "";
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(deviceKey) || !hasSupabaseConfig()) {
+      return NextResponse.json({ error: "credits_unavailable" }, { status: 400 });
+    }
+    try {
+      const spent = await spendFeature(deviceKey, FEATURE_ID);
+      charge = {
+        accountId: spent.account.id,
+        cost: spent.cost,
+        balance: spent.account.balance,
+      };
+    } catch (e) {
+      const err = e as Error & { need?: number; balance?: number };
+      if (err.message === "insufficient_credits") {
+        return NextResponse.json(
+          {
+            error: "insufficient_credits",
+            need: err.need ?? 0,
+            balance: err.balance ?? 0,
+          },
+          { status: 402 },
+        );
+      }
+      if (err.message === "concurrent_update") {
+        return NextResponse.json({ error: "concurrent_update" }, { status: 409 });
+      }
+      console.error("[captions] credit spend failed:", e);
+      return NextResponse.json({ error: "credits_failed" }, { status: 500 });
+    }
+  }
+
   try {
     const result = await transcribeAudio({
       audio,
@@ -70,9 +113,14 @@ export async function POST(request: Request) {
       seconds,
       language,
       cues: result.cues.length,
+      paidCredits: charge?.cost ?? 0,
     });
     return NextResponse.json(
-      { language: result.language, cues: result.cues },
+      {
+        language: result.language,
+        cues: result.cues,
+        ...(charge ? { balance: charge.balance, charged: charge.cost } : {}),
+      },
       {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
@@ -81,6 +129,14 @@ export async function POST(request: Request) {
       },
     );
   } catch (e) {
+    // Nothing usable came back: give the credits back.
+    if (charge) {
+      try {
+        await refundFeature(charge.accountId, charge.cost, FEATURE_ID);
+      } catch (refundError) {
+        console.error("[captions] refund failed:", refundError);
+      }
+    }
     if (e instanceof CaptionError) {
       return NextResponse.json({ error: e.code }, { status: e.status });
     }
@@ -100,6 +156,8 @@ async function recordUsage(
     seconds: number;
     language: string | null;
     cues: number;
+    /** Credits charged for this call; 0 = the user watched an ad. */
+    paidCredits: number;
   },
 ) {
   if (!hasSupabaseConfig()) return;
@@ -126,6 +184,8 @@ async function recordUsage(
           cost_usd: Number(usage.costUsd.toFixed(6)),
           language: usage.language ?? "auto",
           cues: usage.cues,
+          paid: usage.paidCredits > 0 ? "credits" : "ad",
+          credits: usage.paidCredits,
           debug: h.get("x-app-debug") === "1",
         },
       });

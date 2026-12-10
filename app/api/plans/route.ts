@@ -49,8 +49,15 @@ export async function PUT(request: Request) {
 
   try {
     assertPlansConfigWritable(body);
+    // Feature credit costs are edited on the credits tab; a plans-tab save
+    // with an older copy must not roll them back.
+    const current = await getPlansConfig();
     const next = {
       ...body,
+      economy: {
+        ...body.economy,
+        featureCosts: current.economy.featureCosts,
+      },
       version: Math.max(1, Math.floor(Number(body.version) || 1) + 1),
     };
     const saved = await putPlansConfig(next);

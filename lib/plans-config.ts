@@ -40,7 +40,27 @@ export type PlanConfigItem = {
 export type PlansEconomy = {
   startingCredits: number;
   adRewardCredits: number;
+  /**
+   * Credits each paid feature costs per use, by feature id (see
+   * CREDIT_FEATURES). Edited on the dashboard's credits tab.
+   */
+  featureCosts: Record<string, number>;
 };
+
+/** Features that can be paid with credits instead of an ad. Add new ones
+ * here; their cost is set on the dashboard. */
+export const CREDIT_FEATURES: {
+  id: string;
+  label: string;
+  unit: string;
+  defaultCost: number;
+}[] = [
+  { id: "auto_captions", label: "자동 자막", unit: "1회", defaultCost: 30 },
+];
+
+export function defaultFeatureCosts(): Record<string, number> {
+  return Object.fromEntries(CREDIT_FEATURES.map((f) => [f.id, f.defaultCost]));
+}
 
 export type PlansConfig = {
   version: number;
@@ -66,6 +86,7 @@ export function defaultPlansConfig(): PlansConfig {
     economy: {
       startingCredits: 100,
       adRewardCredits: 25,
+      featureCosts: defaultFeatureCosts(),
     },
     plans: [
       {
