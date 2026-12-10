@@ -405,9 +405,14 @@ export function CaptionsCostPanel({ api }: { api: CaptionsApi }) {
           <div style={ui.cardValue}>{usd(api.costUsd)}</div>
           <div style={ui.cardSub}>
             호출당 {usd(perCall)} · 분당 {usd(perMinute)}
+            {api.debug.calls > 0 ? ` · 디버그 ${usd(api.debug.costUsd)} 포함` : ""}
           </div>
         </div>
-        <Card label="API 호출" value={api.calls} sub={`${api.installs}명`} />
+        <Card
+          label="API 호출"
+          value={api.calls}
+          sub={`${api.installs}명${api.debug.calls > 0 ? ` · 디버그 ${api.debug.calls}회 포함` : ""}`}
+        />
         <div style={ui.card}>
           <div style={ui.cardLabel}>처리한 오디오</div>
           <div style={ui.cardValue}>{minutes.toFixed(1)}분</div>
@@ -448,9 +453,9 @@ export function CaptionsCostPanel({ api }: { api: CaptionsApi }) {
       <p style={ui.muted}>
         서버가 Gemini 응답의 실제 토큰 수로 호출마다 계산합니다 (gemini-3.1-flash-lite, 입력 $0.50 ·
         출력 $1.50 / 100만 토큰, 입력은 오디오 단가로 넉넉히 계산). 디버그
-        빌드 호출은 위 합계에서 빼고 따로 표시합니다
+        빌드(개발 테스트) 호출도 실제 비용이 나가므로 합계와 날짜별 표에 포함합니다
         {api.debug.calls > 0
-          ? `: ${api.debug.calls}회 · ${usd(api.debug.costUsd)}`
+          ? ` (디버그 ${api.debug.calls}회 · ${usd(api.debug.costUsd)})`
           : ""}
         .{api.truncated ? " 기간 내 호출이 2만 건을 넘어 최근 2만 건만 집계했습니다." : ""}
       </p>

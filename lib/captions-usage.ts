@@ -17,7 +17,10 @@ type CaptionBucket = {
   creditCalls: number;
 };
 
-/** Auto captions Gemini usage: totals (release builds), debug cost, daily. */
+/**
+ * Auto captions Gemini usage. Totals and daily rows include debug-build calls
+ * (developer tests cost real money too); `debug` is the debug-only share.
+ */
 export function summarizeCaptions(rows: CaptionRow[]) {
   const empty = (): CaptionBucket => ({
     calls: 0,
@@ -35,7 +38,6 @@ export function summarizeCaptions(rows: CaptionRow[]) {
   const byDay = new Map<string, CaptionBucket>();
   for (const row of rows) {
     const p = row.props ?? {};
-    const bucket = p.debug === true ? debug : total;
     const add = (b: CaptionBucket) => {
       b.calls += 1;
       b.seconds += num(p.seconds);
@@ -45,8 +47,8 @@ export function summarizeCaptions(rows: CaptionRow[]) {
       b.credits += num(p.credits);
       if (p.paid === "credits") b.creditCalls += 1;
     };
-    add(bucket);
-    if (p.debug === true) continue;
+    add(total);
+    if (p.debug === true) add(debug);
     installs.add(row.install_id);
     const day = row.created_at.slice(0, 10);
     if (!byDay.has(day)) byDay.set(day, empty());
