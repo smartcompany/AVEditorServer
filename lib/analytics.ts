@@ -49,6 +49,8 @@ export const ANALYTICS_EVENTS = [
   "ad_unlock_failed",
   "paywall_open",
   "paywall_catalog",
+  "auto_captions_generated",
+  "auto_captions_failed",
   "purchase_success",
   "purchase_cancelled",
   "purchase_failed",

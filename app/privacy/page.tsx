@@ -240,7 +240,23 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="12. Retention and deletion">
+      <Section title="12. Auto captions">
+        <p>
+          When you use auto captions, the app extracts only the audio track of
+          your video clips (up to 5 minutes, compressed) and sends it to our
+          server, which passes it to Google&apos;s Gemini API to transcribe the
+          speech into timed captions. The video itself is not uploaded. We do
+          not store the audio or the transcript on our server; they are used
+          only to return the captions to your device. Google processes the
+          request as our service provider under the{" "}
+          <a href="https://ai.google.dev/gemini-api/terms">
+            Gemini API Additional Terms of Service
+          </a>
+          .
+        </p>
+      </Section>
+
+      <Section title="13. Retention and deletion">
         <p>
           Videos and projects remain on your device and are removed when you delete
           them in the app or uninstall the app. YouTube OAuth tokens for upload are
@@ -258,14 +274,14 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="13. Children">
+      <Section title="14. Children">
         <p>
           The app is not directed at children under 13, and we do not knowingly
           collect personal information from children.
         </p>
       </Section>
 
-      <Section title="14. Changes and contact">
+      <Section title="15. Changes and contact">
         <p>
           If this policy changes, we will post the update on this page and revise
           the effective date. Contact: {contact}
