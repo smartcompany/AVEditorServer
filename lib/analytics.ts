@@ -51,6 +51,7 @@ export const ANALYTICS_EVENTS = [
   "paywall_catalog",
   "auto_captions_generated",
   "auto_captions_failed",
+  "text_batch_edited",
   "purchase_success",
   "purchase_cancelled",
   "purchase_failed",

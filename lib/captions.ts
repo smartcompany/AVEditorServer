@@ -14,6 +14,38 @@ const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 
 export type CaptionCue = { start: number; end: number; text: string };
 
+/** USD per 1M tokens (Gemini API paid tier). Input uses the audio rate for
+ * the whole prompt (the text part is ~150 tokens), so this is an upper-bound
+ * estimate. Update when Google changes prices or the model changes. */
+const PRICES: Record<string, { input: number; output: number }> = {
+  "gemini-3.1-flash-lite": { input: 0.5, output: 1.5 },
+};
+const FALLBACK_PRICE = { input: 0.5, output: 1.5 };
+
+export type CaptionUsage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  /** Estimated USD for this call. */
+  costUsd: number;
+};
+
+function estimateUsage(
+  model: string,
+  meta: Record<string, unknown> | undefined,
+): CaptionUsage {
+  const num = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) ? v : 0;
+  const inputTokens = num(meta?.promptTokenCount);
+  // Thinking tokens are billed as output.
+  const outputTokens =
+    num(meta?.candidatesTokenCount) + num(meta?.thoughtsTokenCount);
+  const price = PRICES[model] ?? FALLBACK_PRICE;
+  const costUsd =
+    (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
+  return { model, inputTokens, outputTokens, costUsd };
+}
+
 /** True when [provided] matches CAPTIONS_APP_KEY (constant-time compare). */
 export function isValidAppKey(provided: string | null): boolean {
   const expected = process.env.CAPTIONS_APP_KEY?.trim();
@@ -89,7 +121,11 @@ export async function transcribeAudio(opts: {
   mimeType: string;
   seconds: number;
   language: string | null;
-}): Promise<{ language: string | null; cues: CaptionCue[] }> {
+}): Promise<{
+  language: string | null;
+  cues: CaptionCue[];
+  usage: CaptionUsage;
+}> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new CaptionError("not_configured", 503);
   const model = process.env.GEMINI_CAPTION_MODEL?.trim() || DEFAULT_MODEL;
@@ -132,7 +168,7 @@ export async function transcribeAudio(opts: {
   }
   const data = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
-    usageMetadata?: Record<string, number>;
+    usageMetadata?: Record<string, unknown>;
   };
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new CaptionError("upstream_empty", 502);
@@ -159,12 +195,16 @@ export async function transcribeAudio(opts: {
     }
   }
   cues.sort((a, b) => a.start - b.start);
-  const u = data.usageMetadata ?? {};
+  const usage = estimateUsage(model, data.usageMetadata);
   console.log(
-    `[captions] ${model} ${opts.seconds.toFixed(1)}s lang=${opts.language ?? "auto"} cues=${cues.length} in=${u.promptTokenCount ?? "?"} out=${u.candidatesTokenCount ?? "?"}`,
+    `[captions] ${model} ${opts.seconds.toFixed(1)}s lang=${opts.language ?? "auto"} cues=${cues.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   return {
     language: typeof parsed.language === "string" ? parsed.language : null,
     cues,
+    usage,
   };
 }
+
+/** Server-written event (never accepted from the app) with the call's cost. */
+export const CAPTIONS_API_EVENT = "auto_captions_api";

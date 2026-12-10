@@ -7,6 +7,19 @@ type TotalRow = { event: string; events: number; installs: number };
 type DailyRow = { day: string; event: string; events: number; installs: number };
 type TopRow = { item_id: string; premium: boolean; events: number; installs: number };
 type Funnel = { event: string; label: string }[];
+type CaptionBucket = {
+  calls: number;
+  seconds: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+};
+type CaptionsApi = CaptionBucket & {
+  installs: number;
+  debug: CaptionBucket;
+  truncated: boolean;
+  daily: (CaptionBucket & { day: string })[];
+};
 
 type AnalyticsData = {
   days: number;
@@ -16,6 +29,7 @@ type AnalyticsData = {
   daily: DailyRow[];
   topTransitions: TopRow[];
   topText: TopRow[];
+  captionsApi?: CaptionsApi;
 };
 
 type Props = {
@@ -204,6 +218,8 @@ export default function AnalyticsTab({ mode }: Props) {
           </p>
         </div>
 
+        {data.captionsApi && <CaptionsCostPanel api={data.captionsApi} />}
+
         <div style={{ ...ui.panel, marginTop: 16 }}>
           <h3 style={{ ...ui.h3, marginTop: 0 }}>일별</h3>
           <DailyTable
@@ -366,6 +382,79 @@ function TopTable({ title, rows }: { title: string; rows: TopRow[] }) {
           </tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+function usd(v: number): string {
+  if (v === 0) return "$0";
+  if (v < 0.01) return `$${v.toFixed(4)}`;
+  return `$${v.toFixed(2)}`;
+}
+
+/** Estimated Gemini cost of auto captions (server-recorded per call). */
+function CaptionsCostPanel({ api }: { api: CaptionsApi }) {
+  const minutes = api.seconds / 60;
+  const perCall = api.calls ? api.costUsd / api.calls : 0;
+  const perMinute = minutes ? api.costUsd / minutes : 0;
+  return (
+    <div style={{ ...ui.panel, marginTop: 16 }}>
+      <h3 style={{ ...ui.h3, marginTop: 0 }}>자동 자막 API 비용 (예상)</h3>
+      <div style={ui.cards}>
+        <div style={ui.card}>
+          <div style={ui.cardLabel}>예상 비용</div>
+          <div style={ui.cardValue}>{usd(api.costUsd)}</div>
+          <div style={ui.cardSub}>
+            호출당 {usd(perCall)} · 분당 {usd(perMinute)}
+          </div>
+        </div>
+        <Card label="API 호출" value={api.calls} sub={`${api.installs}명`} />
+        <div style={ui.card}>
+          <div style={ui.cardLabel}>처리한 오디오</div>
+          <div style={ui.cardValue}>{minutes.toFixed(1)}분</div>
+          <div style={ui.cardSub}>
+            토큰 입력 {api.inputTokens.toLocaleString()} · 출력{" "}
+            {api.outputTokens.toLocaleString()}
+          </div>
+        </div>
+      </div>
+      {api.daily.length > 0 && (
+        <div style={{ overflowX: "auto", marginTop: 12 }}>
+          <table style={ui.table}>
+            <thead>
+              <tr>
+                <th style={ui.th}>날짜(UTC)</th>
+                <th style={ui.th}>호출</th>
+                <th style={ui.th}>오디오(분)</th>
+                <th style={ui.th}>입력 토큰</th>
+                <th style={ui.th}>출력 토큰</th>
+                <th style={ui.th}>예상 비용</th>
+              </tr>
+            </thead>
+            <tbody>
+              {api.daily.map((d) => (
+                <tr key={d.day}>
+                  <td style={ui.td}>{d.day}</td>
+                  <td style={ui.td}>{d.calls}</td>
+                  <td style={ui.td}>{(d.seconds / 60).toFixed(1)}</td>
+                  <td style={ui.td}>{d.inputTokens.toLocaleString()}</td>
+                  <td style={ui.td}>{d.outputTokens.toLocaleString()}</td>
+                  <td style={ui.td}>{usd(d.costUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p style={ui.muted}>
+        서버가 Gemini 응답의 실제 토큰 수로 호출마다 계산합니다 (gemini-3.1-flash-lite, 입력 $0.50 ·
+        출력 $1.50 / 100만 토큰, 입력은 오디오 단가로 넉넉히 계산). 플랫폼 필터를 따르며, 디버그
+        빌드 호출은 위 합계에서 빼고 따로 표시합니다
+        {api.debug.calls > 0
+          ? `: ${api.debug.calls}회 · ${usd(api.debug.costUsd)}`
+          : ""}
+        .{api.truncated ? " 기간 내 호출이 2만 건을 넘어 최근 2만 건만 집계했습니다." : ""}
+      </p>
     </div>
   );
 }
