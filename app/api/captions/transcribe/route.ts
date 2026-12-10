@@ -28,6 +28,7 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  * Body: the audio bytes (≤ 5 min). Returns `{ language, cues: [{start, end,
  * text}] }` with times in seconds from the start of the audio.
  *
+ * `x-pay`: `ad` (default), `pass` (a saved free run) or `credits`.
  * `x-pay: credits` (+ `x-install-id`, the credit device key) charges the
  * dashboard-set auto captions cost first and refunds it if recognition
  * fails or finds no speech (`refunded`); the response then carries `balance`. 402 `insufficient_credits`
@@ -161,6 +162,12 @@ export async function POST(request: Request) {
   }
 }
 
+/** How the call was paid: credits, a saved free run (`pass`) or an ad. */
+function paidWith(h: Headers, credits: number): "credits" | "pass" | "ad" {
+  if (credits > 0) return "credits";
+  return h.get("x-pay") === "pass" ? "pass" : "ad";
+}
+
 /** One `auto_captions_api` row per billed Gemini call, for the dashboard. */
 async function recordUsage(
   request: Request,
@@ -195,6 +202,7 @@ async function recordUsage(
         app_version: appVersion,
         event: CAPTIONS_API_EVENT,
         props: {
+          action: FEATURE_ID,
           model: usage.model,
           seconds: Math.round(usage.seconds * 10) / 10,
           input_tokens: usage.inputTokens,
@@ -202,10 +210,7 @@ async function recordUsage(
           cost_usd: Number(usage.costUsd.toFixed(6)),
           language: usage.language ?? "auto",
           cues: usage.cues,
-          paid:
-            usage.paidCredits > 0 || usage.refundedCredits > 0
-              ? "credits"
-              : "ad",
+          paid: paidWith(h, usage.paidCredits + usage.refundedCredits),
           credits: usage.paidCredits,
           ...(usage.refundedCredits > 0
             ? { refunded_credits: usage.refundedCredits }

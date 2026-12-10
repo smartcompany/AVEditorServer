@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import AiUsageLog from "./AiUsageLog";
 import { CaptionsCostPanel, type CaptionsApi } from "./AnalyticsTab";
 import { ui } from "./ui";
 
@@ -331,6 +332,7 @@ export default function CreditsTab() {
       </div>
 
       <CaptionsCostPanel api={api} />
+      <AiUsageLog days={days} />
       {data.truncated && (
         <p style={ui.muted}>기록이 많아 최근 5만 건까지만 집계했습니다.</p>
       )}
