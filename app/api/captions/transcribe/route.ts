@@ -30,7 +30,7 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  *
  * `x-pay: credits` (+ `x-install-id`, the credit device key) charges the
  * dashboard-set auto captions cost first and refunds it if recognition
- * fails; the response then carries `balance`. 402 `insufficient_credits`
+ * fails or finds no speech (`refunded`); the response then carries `balance`. 402 `insufficient_credits`
  * with `need` / `balance` when short. Otherwise the app showed an ad.
  */
 export async function POST(request: Request) {
@@ -108,18 +108,34 @@ export async function POST(request: Request) {
       seconds,
       language,
     });
+    // No speech found: the user got nothing, so the credits go back.
+    let refunded = 0;
+    let balance = charge?.balance;
+    if (charge && result.cues.length === 0) {
+      try {
+        balance =
+          (await refundFeature(charge.accountId, charge.cost, FEATURE_ID)) ??
+          balance;
+        refunded = charge.cost;
+      } catch (refundError) {
+        console.error("[captions] refund failed:", refundError);
+      }
+    }
     await recordUsage(request, {
       ...result.usage,
       seconds,
       language,
       cues: result.cues.length,
-      paidCredits: charge?.cost ?? 0,
+      paidCredits: (charge?.cost ?? 0) - refunded,
+      refundedCredits: refunded,
     });
     return NextResponse.json(
       {
         language: result.language,
         cues: result.cues,
-        ...(charge ? { balance: charge.balance, charged: charge.cost } : {}),
+        ...(charge
+          ? { balance, charged: charge.cost - refunded, refunded }
+          : {}),
       },
       {
       headers: {
@@ -156,8 +172,10 @@ async function recordUsage(
     seconds: number;
     language: string | null;
     cues: number;
-    /** Credits charged for this call; 0 = the user watched an ad. */
+    /** Credits kept for this call (after any refund). */
     paidCredits: number;
+    /** Credits given back because no speech was found. */
+    refundedCredits: number;
   },
 ) {
   if (!hasSupabaseConfig()) return;
@@ -184,8 +202,14 @@ async function recordUsage(
           cost_usd: Number(usage.costUsd.toFixed(6)),
           language: usage.language ?? "auto",
           cues: usage.cues,
-          paid: usage.paidCredits > 0 ? "credits" : "ad",
+          paid:
+            usage.paidCredits > 0 || usage.refundedCredits > 0
+              ? "credits"
+              : "ad",
           credits: usage.paidCredits,
+          ...(usage.refundedCredits > 0
+            ? { refunded_credits: usage.refundedCredits }
+            : {}),
           debug: h.get("x-app-debug") === "1",
         },
       });

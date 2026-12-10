@@ -151,20 +151,30 @@ export async function transcribeAudio(opts: {
     },
   };
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
+  // One retry for brief Gemini trouble (overload 503, rate limit 429, other
+  // 5xx), only while there is time left in the 60 s function budget, so a
+  // user who watched an ad isn't failed by a momentary spike.
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const payload = JSON.stringify(body);
+  const startedAt = Date.now();
+  let res: Response;
+  for (let attempt = 1; ; attempt++) {
+    const elapsed = Date.now() - startedAt;
+    res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(55_000),
+      body: payload,
+      signal: AbortSignal.timeout(Math.max(5_000, 55_000 - elapsed)),
       cache: "no-store",
-    },
-  );
-  if (!res.ok) {
+    });
+    if (res.ok) break;
     const detail = (await res.text()).slice(0, 300);
-    console.error(`[captions] gemini ${res.status}: ${detail}`);
-    throw new CaptionError("upstream_failed", 502);
+    console.error(`[captions] gemini ${res.status} (try ${attempt}): ${detail}`);
+    const retryable = res.status === 429 || res.status >= 500;
+    if (!retryable || attempt >= 2 || Date.now() - startedAt > 20_000) {
+      throw new CaptionError("upstream_failed", 502);
+    }
+    await new Promise((r) => setTimeout(r, 1_500));
   }
   const data = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
