@@ -2187,7 +2187,10 @@ for (const item of BASIC) {
 }
 
 /** Seed catalog version. Bump when seed tiers / items change. */
-export const TRANSITION_CATALOG_SEED_VERSION = 2;
+// Above the Storage catalog's version (45 on 2026-12-10, saved with only 22
+// items) so production serves all 50 seed transitions. The next dashboard
+// save stores version ≥ seed + 1 and wins again.
+export const TRANSITION_CATALOG_SEED_VERSION = 46;
 
 export const TRANSITION_CATALOG: TransitionCatalogDto = {
   version: TRANSITION_CATALOG_SEED_VERSION,
