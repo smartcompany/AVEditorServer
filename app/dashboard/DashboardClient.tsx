@@ -70,7 +70,7 @@ export default function DashboardClient({
     <div style={styles.page}>
       <header style={styles.header}>
         <div>
-          <p style={styles.eyebrow}>ClipGo · AVEditor server</p>
+          <p style={styles.eyebrow}>EasyClip · AVEditor server</p>
           <h1 style={styles.h1}>Dashboard</h1>
         </div>
 

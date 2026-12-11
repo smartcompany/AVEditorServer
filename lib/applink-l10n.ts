@@ -12,9 +12,9 @@ export type ApplinkSocialCopy = {
 
 const SOCIAL_COPY: Record<ApplinkLocale, ApplinkSocialCopy> = {
   ko: {
-    appTitle: "ClipGo",
-    pageTitle: "ClipGo — 다운로드",
-    metaDescription: "App Store 또는 Google Play에서 ClipGo를 설치하세요.",
+    appTitle: "EasyClip",
+    pageTitle: "EasyClip — 다운로드",
+    metaDescription: "App Store 또는 Google Play에서 EasyClip를 설치하세요.",
     ogDescription: "쇼츠 편집부터 유튜브 업로드까지 한 앱에서",
     inAppHint:
       "X·카카오 등 앱 안 브라우저는 아래 버튼을 눌러 스토어로 이동해 주세요.",
@@ -22,9 +22,9 @@ const SOCIAL_COPY: Record<ApplinkLocale, ApplinkSocialCopy> = {
     noscriptAppStore: "App Store로 이동",
   },
   en: {
-    appTitle: "ClipGo",
-    pageTitle: "ClipGo — Download",
-    metaDescription: "Install ClipGo from the App Store or Google Play.",
+    appTitle: "EasyClip",
+    pageTitle: "EasyClip — Download",
+    metaDescription: "Install EasyClip from the App Store or Google Play.",
     ogDescription: "Edit Shorts and upload to YouTube in one app",
     inAppHint:
       "In X, KakaoTalk, and other in-app browsers, tap a button below to open the store.",
@@ -32,10 +32,10 @@ const SOCIAL_COPY: Record<ApplinkLocale, ApplinkSocialCopy> = {
     noscriptAppStore: "Open in App Store",
   },
   ja: {
-    appTitle: "ClipGo",
-    pageTitle: "ClipGo — ダウンロード",
+    appTitle: "EasyClip",
+    pageTitle: "EasyClip — ダウンロード",
     metaDescription:
-      "App Store または Google Play から ClipGo をインストールしてください。",
+      "App Store または Google Play から EasyClip をインストールしてください。",
     ogDescription: "ショート編集からYouTubeアップロードまでひとつのアプリで",
     inAppHint:
       "X・カカオトークなどアプリ内ブラウザでは、下のボタンからストアを開いてください。",
@@ -43,9 +43,9 @@ const SOCIAL_COPY: Record<ApplinkLocale, ApplinkSocialCopy> = {
     noscriptAppStore: "App Storeを開く",
   },
   zh: {
-    appTitle: "ClipGo",
-    pageTitle: "ClipGo — 下载",
-    metaDescription: "从 App Store 或 Google Play 安装 ClipGo。",
+    appTitle: "EasyClip",
+    pageTitle: "EasyClip — 下载",
+    metaDescription: "从 App Store 或 Google Play 安装 EasyClip。",
     ogDescription: "短视频剪辑到 YouTube 上传，一个应用搞定",
     inAppHint: "在 X、KakaoTalk 等应用内浏览器中，请点击下方按钮前往商店。",
     safariHint: "在 Safari 等浏览器中可能会自动打开商店。",
