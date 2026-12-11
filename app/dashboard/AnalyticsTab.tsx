@@ -23,6 +23,15 @@ export type CaptionsApi = CaptionBucket & {
   daily: (CaptionBucket & { day: string })[];
 };
 
+const INSTALL_SOURCE_LABELS: Record<string, string> = {
+  app_store: "App Store",
+  play: "Google Play",
+  testflight: "TestFlight · Xcode",
+  simulator: "시뮬레이터",
+  sideload: "출처 없음 (adb · Play 테스트 기기)",
+  unknown: "이전 버전 (출처 미전송)",
+};
+
 type AnalyticsData = {
   days: number;
   platform: string | null;
@@ -31,6 +40,8 @@ type AnalyticsData = {
   daily: DailyRow[];
   topTransitions: TopRow[];
   topText: TopRow[];
+  /** New installs by source (`app_store`, `play`, `testflight`, …). */
+  installSources?: Record<string, number>;
 };
 
 type Props = {
@@ -238,6 +249,10 @@ export default function AnalyticsTab({ mode }: Props) {
     );
   }
 
+  // Store installs only (App Store / Play); test builds etc. counted apart.
+  const sources = data.installSources ?? {};
+  const storeInstalls = (sources.app_store ?? 0) + (sources.play ?? 0);
+
   // funnel
   const steps = data.funnel.map((step) => ({ ...step, installs: inst(step.event) }));
   const base = steps[0]?.installs || Math.max(...steps.map((s) => s.installs), 0);
@@ -247,7 +262,11 @@ export default function AnalyticsTab({ mode }: Props) {
     <div>
       {header}
       <div style={ui.cards}>
-        <Card label="신규 설치 (첫 실행)" value={inst("first_open")} sub="first_open 기기 수" />
+        <Card
+          label="신규 설치 (스토어)"
+          value={storeInstalls}
+          sub={`첫 실행 전체 ${inst("first_open")}대 · 테스트·기타 ${inst("first_open") - storeInstalls}`}
+        />
         <Card label="활성 사용자" value={inst("app_open")} sub={`앱 실행 ${ev("app_open")}회`} />
         <Card label="편집 진입" value={inst("editor_open")} sub={`${ev("editor_open")}회`} />
         <Card label="내보내기 완료" value={inst("export_completed")} sub={`${ev("export_completed")}회 · 실패 ${ev("export_failed")}`} />
@@ -272,6 +291,30 @@ export default function AnalyticsTab({ mode }: Props) {
         <p style={ui.muted}>
           첫 실행 대비 비율입니다. 기간 안에 첫 실행이 없던 기존 사용자도 이후 단계에는 잡히므로
           100%를 넘을 수 있습니다.
+        </p>
+      </div>
+
+      <div style={{ ...ui.panel, marginTop: 16 }}>
+        <h3 style={{ ...ui.h3, marginTop: 0 }}>신규 설치 출처 (첫 실행 기기 수)</h3>
+        <table style={ui.table}>
+          <tbody>
+            {Object.entries(sources)
+              .sort((a, b) => b[1] - a[1])
+              .map(([source, count]) => (
+                <tr key={source}>
+                  <td style={ui.td}>
+                    {INSTALL_SOURCE_LABELS[source] ?? source}{" "}
+                    <span style={ui.listId}>{source}</span>
+                  </td>
+                  <td style={ui.td}>{count.toLocaleString()}대</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+        <p style={ui.muted}>
+          스토어 설치(App Store · Google Play)만 위 &quot;신규 설치&quot;에 셉니다. TestFlight에는
+          Xcode로 직접 설치한 빌드도 포함되고, 출처 없음(sideload)은 adb 설치나 Play 사전 출시 테스트
+          기기입니다. 출처를 보내기 전 버전의 설치는 &quot;이전 버전&quot;으로 나옵니다.
         </p>
       </div>
 

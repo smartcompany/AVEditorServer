@@ -1,4 +1,4 @@
-import { FUNNEL_STEPS } from "@/lib/analytics";
+import { EVENTS_TABLE, FUNNEL_STEPS } from "@/lib/analytics";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 
@@ -27,14 +27,22 @@ export async function GET(request: Request) {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
 
   const db = getSupabaseAdmin();
-  const [totals, daily, topTransitions, topText] = await Promise.all([
+  let firstOpens = db
+    .from(EVENTS_TABLE)
+    .select("install_id, props")
+    .eq("event", "first_open")
+    .gte("created_at", since)
+    .limit(50000);
+  if (platform) firstOpens = firstOpens.eq("platform", platform);
+  const [totals, daily, topTransitions, topText, sources] = await Promise.all([
     db.rpc("aveditor_event_totals", { p_since: since, p_platform: platform }),
     db.rpc("aveditor_event_daily", { p_since: since, p_platform: platform }),
     db.rpc("aveditor_top_items", { p_since: since, p_event: "transition_applied", p_limit: 15 }),
     db.rpc("aveditor_top_items", { p_since: since, p_event: "text_style_applied", p_limit: 15 }),
+    firstOpens,
   ]);
 
-  const failed = [totals, daily, topTransitions, topText].find((r) => r.error);
+  const failed = [totals, daily, topTransitions, topText, sources].find((r) => r.error);
   if (failed?.error) {
     const missing = /function|relation|does not exist|schema cache/i.test(failed.error.message);
     return Response.json(
@@ -56,7 +64,28 @@ export async function GET(request: Request) {
       daily: (daily.data ?? []) as DailyRow[],
       topTransitions: (topTransitions.data ?? []) as TopRow[],
       topText: (topText.data ?? []) as TopRow[],
+      installSources: countInstallSources(
+        (sources.data ?? []) as { install_id: string; props: Record<string, unknown> | null }[],
+      ),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
+}
+
+/**
+ * New installs (first_open devices) by where the app came from. Builds
+ * before the app sent `installer` show as `unknown`.
+ */
+function countInstallSources(
+  rows: { install_id: string; props: Record<string, unknown> | null }[],
+): Record<string, number> {
+  const seen = new Map<string, string>();
+  for (const row of rows) {
+    const raw = row.props?.installer;
+    const source = typeof raw === "string" && raw ? raw : "unknown";
+    if (!seen.has(row.install_id)) seen.set(row.install_id, source);
+  }
+  const counts: Record<string, number> = {};
+  for (const source of seen.values()) counts[source] = (counts[source] ?? 0) + 1;
+  return counts;
 }

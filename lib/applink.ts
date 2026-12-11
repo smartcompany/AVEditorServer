@@ -20,6 +20,40 @@ export const IOS_APP_STORE_ITMS = IOS_APP_STORE_ID
   ? `itms-apps://apps.apple.com/app/id${IOS_APP_STORE_ID}`
   : "";
 
+/**
+ * App Store Connect provider token (`pt`), needed for App Store campaign
+ * links to count per channel: App Store Connect → 앱 분석 → 캠페인 →
+ * "캠페인 링크 생성" shows it in the generated URL. Empty = `ct` is passed but
+ * App Store Connect won't attribute it.
+ */
+export const IOS_PROVIDER_TOKEN = "";
+
+/** Channel label from `/applink?ct=…` (letters, digits, `_`, `-`). */
+export function campaignFrom(value: string | null): string | null {
+  const v = value?.trim().toLowerCase() ?? "";
+  return /^[a-z0-9_-]{1,40}$/.test(v) ? v : null;
+}
+
+/**
+ * Store URL tagged with a channel so downloads can be split by where the
+ * link was posted: App Store campaign link (`pt` + `ct`, App Store Connect
+ * → 앱 분석 → 캠페인) and Google Play install referrer (UTM, Play Console →
+ * 획득 보고서).
+ */
+export function withCampaign(storeUrl: string, campaign: string | null): string {
+  if (!campaign) return storeUrl;
+  if (storeUrl.startsWith(PLAY_STORE_WEB)) {
+    const referrer = `utm_source=${campaign}&utm_medium=applink&utm_campaign=${campaign}`;
+    return `${storeUrl}&referrer=${encodeURIComponent(referrer)}`;
+  }
+  if (IOS_APP_STORE_WEB && storeUrl.startsWith(IOS_APP_STORE_WEB)) {
+    const q = new URLSearchParams({ ct: campaign, mt: "8" });
+    if (IOS_PROVIDER_TOKEN) q.set("pt", IOS_PROVIDER_TOKEN);
+    return `${storeUrl}?${q}`;
+  }
+  return storeUrl;
+}
+
 export const APPLINK_SOCIAL_URL =
   "https://easyclip.coinpang.org/applink/social";
 

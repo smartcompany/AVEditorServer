@@ -6,6 +6,14 @@ export const SITE = {
   /** Last update of the privacy policy / terms (YYYY-MM-DD). */
   policyDate: "2026-12-10",
   playStoreUrl: "https://play.google.com/store/apps/details?id=com.smartcompany.aveditor",
+  appStoreUrl: "https://apps.apple.com/app/id6834324336",
+  /**
+   * Google Play listing is public. False while the app is in closed testing
+   * (the Play page 404s): the homepage shows "coming soon" instead of a link.
+   */
+  playStoreLive: false,
+  /** One link for both stores: Android → Play, everything else → App Store. */
+  downloadUrl: "https://easyclip.coinpang.org/applink",
   /**
    * Absolute origin for public policy / Facebook callback links.
    * Override with SITE_ORIGIN on Vercel if the host changes.
