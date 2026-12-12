@@ -13,6 +13,18 @@ type Report = {
   steps: { key: string; label: string }[];
   cohortSize: number;
   funnel: Record<"all" | "ios" | "android", Record<string, number>>;
+  bySource: {
+    key: string;
+    label: string;
+    campaignId: string | null;
+    keywordId: string | null;
+    installs: number;
+    editor: number;
+    edited: number;
+    exported: number;
+    shared: number;
+    returned: number;
+  }[];
   retention: Record<"all" | "ios" | "android", Record<"d1" | "d3" | "d7", Ret>>;
   cohorts: { day: string; installs: number; d1: number | null; d3: number | null; d7: number | null }[];
   churn: {
@@ -188,6 +200,45 @@ export default function RetentionPanel({ days }: { days: number }) {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <div style={ui.panel}>
+            <h3 style={{ ...ui.h3, marginTop: 0 }}>유입 경로별 (Apple Search Ads 키워드)</h3>
+            <p style={ui.muted}>
+              키워드 번호는 Search Ads 관리 화면의 키워드 ID와 같습니다. iOS 1.0.6부터 기록됩니다.
+            </p>
+            {data.bySource.length === 0 ? (
+              <p style={ui.muted}>아직 데이터가 없습니다</p>
+            ) : (
+              <table style={ui.table}>
+                <thead>
+                  <tr>
+                    <th style={ui.th}>경로</th>
+                    <th style={ui.th}>캠페인</th>
+                    <th style={{ ...ui.th, textAlign: "right" }}>설치</th>
+                    <th style={{ ...ui.th, textAlign: "right" }}>편집 진입</th>
+                    <th style={{ ...ui.th, textAlign: "right" }}>편집 작업</th>
+                    <th style={{ ...ui.th, textAlign: "right" }}>내보내기</th>
+                    <th style={{ ...ui.th, textAlign: "right" }}>공유</th>
+                    <th style={{ ...ui.th, textAlign: "right" }}>재방문</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.bySource.map((g) => (
+                    <tr key={g.key}>
+                      <td style={ui.td}>{g.label}</td>
+                      <td style={ui.td}>{g.campaignId ?? "–"}</td>
+                      <td style={{ ...ui.td, textAlign: "right" }}>{g.installs}</td>
+                      {([g.editor, g.edited, g.exported, g.shared, g.returned] as number[]).map((v, i) => (
+                        <td key={i} style={{ ...ui.td, textAlign: "right" }}>
+                          {v} <span style={ui.muted}>{pct(v, g.installs)}</span>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
 
           <div style={ui.panel}>

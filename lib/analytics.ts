@@ -7,6 +7,7 @@ export const ANALYTICS_EVENTS = [
   // install / entry / sessions
   "first_open",
   "app_open",
+  "install_attribution",
   "session_start",
   "app_background",
   "app_foreground",

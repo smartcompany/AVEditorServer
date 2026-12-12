@@ -113,6 +113,8 @@ type InstallTrack = {
   sessions: Set<string>;
   sawAd: boolean;
   lastAdAt: number | null;
+  /** Search Ads source from `install_attribution` (app 1.0.6+). */
+  source: { kind: "ad" | "organic" | "unknown" | "none"; campaignId?: string; adGroupId?: string; keywordId?: string };
 };
 
 const DAY = 86_400_000;
@@ -188,6 +190,7 @@ export function buildRetention(
         sessions: new Set(),
         sawAd: false,
         lastAdAt: null,
+        source: { kind: "none" },
       };
       tracks.set(row.install_id, t);
     }
@@ -211,6 +214,21 @@ export function buildRetention(
         t.sawAd = true;
       }
       if (e === "ad_closed") t.lastAdAt = at;
+      if (e === "install_attribution") {
+        const id = (v: unknown) => (v == null || v === "" ? undefined : String(v));
+        if (props.status === "ok" && props.ad === true) {
+          t.source = {
+            kind: "ad",
+            campaignId: id(props.campaign_id),
+            adGroupId: id(props.ad_group_id),
+            keywordId: id(props.keyword_id),
+          };
+        } else if (props.status === "ok") {
+          t.source = { kind: "organic" };
+        } else {
+          t.source = { kind: "unknown" };
+        }
+      }
     }
 
     switch (row.event) {
@@ -375,6 +393,54 @@ export function buildRetention(
     returned: group.filter((t) => t.steps.has("returned")).length,
   });
 
+  // Behavior by Search Ads keyword (organic / unknown as their own rows).
+  const sourceGroups = new Map<string, { label: string; campaignId?: string; keywordId?: string; tracks: InstallTrack[] }>();
+  for (const t of cohort) {
+    const s = t.source;
+    const key =
+      s.kind === "ad" ? `ad:${s.campaignId ?? "?"}:${s.keywordId ?? "search_match"}` : s.kind;
+    const label =
+      s.kind === "ad"
+        ? s.keywordId
+          ? `키워드 ${s.keywordId}`
+          : "검색 매치 (키워드 없음)"
+        : s.kind === "organic"
+          ? "광고 아님 (자연 유입)"
+          : s.kind === "unknown"
+            ? "확인 불가 (토큰 없음 등)"
+            : "기록 없음 (이전 버전 · Android)";
+    if (!sourceGroups.has(key)) {
+      sourceGroups.set(key, { label, campaignId: s.campaignId, keywordId: s.keywordId, tracks: [] });
+    }
+    sourceGroups.get(key)!.tracks.push(t);
+  }
+  const bySource = [...sourceGroups.entries()]
+    .map(([key, g]) => ({
+      key,
+      label: g.label,
+      campaignId: g.campaignId ?? null,
+      keywordId: g.keywordId ?? null,
+      installs: g.tracks.length,
+      ...Object.fromEntries(
+        (["editor", "edited", "exported", "shared", "returned"] as const).map((k) => [
+          k,
+          g.tracks.filter((t) => t.steps.has(k)).length,
+        ]),
+      ),
+    }))
+    .sort((a, b) => b.installs - a.installs) as {
+    key: string;
+    label: string;
+    campaignId: string | null;
+    keywordId: string | null;
+    installs: number;
+    editor: number;
+    edited: number;
+    exported: number;
+    shared: number;
+    returned: number;
+  }[];
+
   // Editor visits of cohort installs.
   const visits = editorExits.filter((v) => inCohort.has(v.install));
   const visitLast = new Map<string, number>();
@@ -393,6 +459,7 @@ export function buildRetention(
   return {
     cohortSize: cohort.length,
     funnel,
+    bySource,
     retention,
     cohorts,
     churn: {
