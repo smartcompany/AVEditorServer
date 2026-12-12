@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import RetentionPanel from "./RetentionPanel";
 import { ui } from "./ui";
 
 type TotalRow = { event: string; events: number; installs: number };
@@ -261,6 +262,7 @@ export default function AnalyticsTab({ mode }: Props) {
   return (
     <div>
       {header}
+      <RetentionPanel days={days} />
       <div style={ui.cards}>
         <Card
           label="신규 설치 (스토어)"

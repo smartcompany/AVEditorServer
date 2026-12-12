@@ -7,7 +7,14 @@ export const dynamic = "force-dynamic";
 const MAX_EVENTS_PER_REQUEST = 50;
 const MAX_PROPS_BYTES = 2000;
 
-type IncomingEvent = { event?: unknown; props?: unknown; ts?: unknown };
+type IncomingEvent = {
+  event?: unknown;
+  props?: unknown;
+  ts?: unknown;
+  /** Session id and current screen (app 1.0.6+), kept in props. */
+  sid?: unknown;
+  scr?: unknown;
+};
 
 /**
  * POST /api/events — anonymous usage events from the app.
@@ -41,8 +48,10 @@ export async function POST(request: Request) {
     let props: Record<string, unknown> = {};
     if (raw.props && typeof raw.props === "object" && !Array.isArray(raw.props)) {
       const json = JSON.stringify(raw.props);
-      if (json.length <= MAX_PROPS_BYTES) props = raw.props as Record<string, unknown>;
+      if (json.length <= MAX_PROPS_BYTES) props = { ...(raw.props as Record<string, unknown>) };
     }
+    if (typeof raw.sid === "string" && raw.sid.length <= 64) props.sid = raw.sid;
+    if (typeof raw.scr === "string" && raw.scr.length <= 32) props.scr = raw.scr;
     // Client time if sane (queued offline up to a week), else server time.
     const ts = typeof raw.ts === "number" ? raw.ts : NaN;
     const createdAt =

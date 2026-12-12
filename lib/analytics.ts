@@ -1,14 +1,40 @@
 /**
- * Event names the app may send. Anything else is dropped so a buggy or
- * hostile client cannot flood the table with arbitrary names.
+ * Event names the app sends (documentation + dashboard labels). The server
+ * accepts any short snake_case name (see [isAllowedEvent]) so new app
+ * events land without a server deploy.
  */
 export const ANALYTICS_EVENTS = [
-  // install / entry
+  // install / entry / sessions
   "first_open",
   "app_open",
+  "session_start",
+  "app_background",
+  "app_foreground",
+  "screen_view",
+  "screen_exit",
+  "error_shown",
+  // home / import
+  "media_pick_open",
+  "media_pick_cancel",
+  "media_pick_done",
+  "media_pick_failed",
+  "project_create_failed",
+  "project_opened",
   // editing depth
   "project_created",
   "editor_open",
+  "editor_loaded",
+  "editor_load_failed",
+  "editor_exit",
+  "split_applied",
+  "segment_deleted",
+  "undo",
+  "redo",
+  "canvas_ratio_changed",
+  "auto_captions_open",
+  "auto_captions_dismissed",
+  "auto_captions_start",
+  "auto_captions_cancelled",
   "text_added",
   "text_style_applied",
   "transition_applied",
@@ -24,7 +50,14 @@ export const ANALYTICS_EVENTS = [
   "export_started",
   "export_completed",
   "export_failed",
+  "youtube_upload_started",
   "youtube_upload_completed",
+  "youtube_upload_failed",
+  "tiktok_post_started",
+  "tiktok_post_failed",
+  "share_handoff",
+  "album_saved",
+  "album_save_failed",
   "youtube_account_switched",
   "tiktok_account_connected",
   "tiktok_post_completed",
@@ -47,6 +80,9 @@ export const ANALYTICS_EVENTS = [
   "premium_choice_strip",
   "ad_unlock_success",
   "ad_unlock_failed",
+  "ad_shown",
+  "ad_closed",
+  "ad_failed",
   "paywall_open",
   "paywall_catalog",
   "auto_captions_generated",
@@ -60,10 +96,11 @@ export const ANALYTICS_EVENTS = [
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];
 
-const allowed = new Set<string>(ANALYTICS_EVENTS);
+const EVENT_NAME = /^[a-z][a-z0-9_]{2,47}$/;
 
-export function isAllowedEvent(name: unknown): name is AnalyticsEvent {
-  return typeof name === "string" && allowed.has(name);
+/** Short snake_case names only, so junk cannot flood the table. */
+export function isAllowedEvent(name: unknown): name is string {
+  return typeof name === "string" && EVENT_NAME.test(name);
 }
 
 /** Usage funnel shown on the dashboard, in order. */

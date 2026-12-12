@@ -1,0 +1,429 @@
+/**
+ * Retention / drop-off report built from raw `aveditor_events` rows: who
+ * installed, how far they got (edit → export → share), whether they came
+ * back, where the ones who left stopped, and how ads relate to that.
+ *
+ * Computed in Node from the raw stream (volumes are small) so it needs no
+ * SQL migration; see /api/analytics/retention.
+ */
+
+import { EVENTS_TABLE } from "@/lib/analytics";
+import { getSupabaseAdmin } from "@/lib/supabase";
+
+export type EventRow = {
+  install_id: string;
+  platform: string | null;
+  app_version: string | null;
+  event: string;
+  props: Record<string, unknown> | null;
+  created_at: string;
+};
+
+const PAGE = 1000;
+export const MAX_ROWS = 200_000;
+
+/** Raw events since [since] (oldest first), paged past PostgREST's cap. */
+export async function fetchEvents(opts: {
+  since: string;
+  platform?: string | null;
+  limit?: number;
+}): Promise<{ rows: EventRow[]; truncated: boolean }> {
+  const db = getSupabaseAdmin();
+  const limit = Math.min(opts.limit ?? MAX_ROWS, MAX_ROWS);
+  const rows: EventRow[] = [];
+  for (let from = 0; from < limit; from += PAGE) {
+    let q = db
+      .from(EVENTS_TABLE)
+      .select("install_id, platform, app_version, event, props, created_at")
+      .gte("created_at", opts.since)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, Math.min(from + PAGE, limit) - 1);
+    if (opts.platform) q = q.eq("platform", opts.platform);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    rows.push(...((data ?? []) as EventRow[]));
+    if (!data || data.length < PAGE) return { rows, truncated: false };
+  }
+  return { rows, truncated: true };
+}
+
+/** Editing actions: any of these means the user really edited. */
+const EDIT_EVENTS = new Set([
+  "text_added",
+  "text_style_applied",
+  "transition_applied",
+  "music_added",
+  "sticker_added",
+  "sticker_replaced",
+  "voice_record_committed",
+  "timeline_media_appended",
+  "timeline_ending_added",
+  "split_applied",
+  "segment_deleted",
+  "canvas_ratio_changed",
+  "auto_captions_generated",
+  "text_batch_edited",
+]);
+
+/** Something left the app: a share hand-off, an upload or a saved file. */
+const SHARE_EVENTS = new Set([
+  "share_target_tap",
+  "share_more_tap",
+  "share_handoff",
+  "album_saved",
+  "youtube_upload_completed",
+  "tiktok_post_completed",
+]);
+
+/** Background noise that says nothing about where someone stopped. */
+const PASSIVE_EVENTS = new Set([
+  "app_background",
+  "app_foreground",
+  "screen_exit",
+  "retention_draft_scheduled",
+  "retention_share_scheduled",
+  "retention_catalog_scheduled",
+  "paywall_catalog",
+]);
+
+export const FUNNEL = [
+  { key: "installed", label: "설치 후 첫 실행" },
+  { key: "picked", label: "영상 선택" },
+  { key: "editor", label: "편집 화면 진입" },
+  { key: "edited", label: "편집 작업 1회 이상" },
+  { key: "export_tap", label: "내보내기 시도" },
+  { key: "exported", label: "내보내기 완료" },
+  { key: "shared", label: "공유 · 업로드 · 저장" },
+  { key: "returned", label: "다음 날 이후 재방문" },
+] as const;
+
+type FunnelKey = (typeof FUNNEL)[number]["key"];
+
+type InstallTrack = {
+  id: string;
+  platform: string;
+  installer: string;
+  firstAt: number;
+  lastAt: number;
+  lastEvent: string;
+  lastScreen: string | null;
+  steps: Set<FunnelKey>;
+  activeDays: Set<number>;
+  sessions: Set<string>;
+  sawAd: boolean;
+  lastAdAt: number | null;
+};
+
+const DAY = 86_400_000;
+const dayIndex = (ms: number) => Math.floor(ms / DAY);
+
+function str(v: unknown): string | null {
+  return typeof v === "string" && v ? v : null;
+}
+
+function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function top(map: Map<string, number>, n = 12) {
+  return [...map.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([key, count]) => ({ key, count }));
+}
+
+function bump(map: Map<string, number>, key: string, by = 1) {
+  map.set(key, (map.get(key) ?? 0) + by);
+}
+
+export type RetentionReport = ReturnType<typeof buildRetention>;
+
+/**
+ * [cohortSince]: installs (first_open) on or after this count as the
+ * cohort; earlier rows only feed their activity. [churnDays]: a cohort
+ * install idle this long (and installed at least that long ago) has left.
+ */
+export function buildRetention(
+  rows: EventRow[],
+  opts: { cohortSince: number; now?: number; churnDays?: number; storeOnly?: boolean },
+) {
+  const now = opts.now ?? Date.now();
+  const churnMs = (opts.churnDays ?? 3) * DAY;
+  const tracks = new Map<string, InstallTrack>();
+
+  // Ads, sessions, editor visits and errors are measured on every row in
+  // range (cohort or not), filtered to cohort installs further below.
+  const sessionLength = new Map<string, number>();
+  const editorExits: { install: string; dur: number; actions: number; exports: number; last: string | null }[] = [];
+  const ads = new Map<
+    string,
+    { install: string; at: number; event: string; watch: number | null; wait: number | null; earned: boolean | null; reason: string | null }[]
+  >();
+  const errors: { install: string; key: string }[] = [];
+  const screenTime: { install: string; screen: string; dur: number }[] = [];
+
+  for (const row of rows) {
+    const at = Date.parse(row.created_at);
+    const props = row.props ?? {};
+    let t = tracks.get(row.install_id);
+    if (row.event === "first_open" && !t) {
+      t = {
+        id: row.install_id,
+        platform: row.platform ?? "unknown",
+        installer: str(props.installer) ?? "unknown",
+        firstAt: at,
+        lastAt: at,
+        lastEvent: "first_open",
+        lastScreen: null,
+        steps: new Set(["installed"]),
+        activeDays: new Set([dayIndex(at)]),
+        sessions: new Set(),
+        sawAd: false,
+        lastAdAt: null,
+      };
+      tracks.set(row.install_id, t);
+    }
+    if (t) {
+      t.lastAt = at;
+      t.activeDays.add(dayIndex(at));
+      const sid = str(props.sid);
+      if (sid) t.sessions.add(sid);
+      if (!PASSIVE_EVENTS.has(row.event)) {
+        t.lastEvent = row.event;
+        t.lastScreen = str(props.scr) ?? (row.event === "screen_view" ? str(props.screen) : t.lastScreen);
+      }
+      const e = row.event;
+      if (e === "media_pick_done" || e === "project_created" || e === "project_opened") t.steps.add("picked");
+      if (e === "editor_open" || e === "editor_loaded") t.steps.add("editor");
+      if (EDIT_EVENTS.has(e)) t.steps.add("edited");
+      if (e === "export_tap") t.steps.add("export_tap");
+      if (e === "export_completed") t.steps.add("exported");
+      if (SHARE_EVENTS.has(e)) t.steps.add("shared");
+      if (e === "ad_shown") {
+        t.sawAd = true;
+      }
+      if (e === "ad_closed") t.lastAdAt = at;
+    }
+
+    switch (row.event) {
+      case "app_background": {
+        const sid = str(props.sid);
+        const s = num(props.session_s);
+        if (sid && s != null) sessionLength.set(sid, Math.max(sessionLength.get(sid) ?? 0, s));
+        break;
+      }
+      case "editor_exit":
+        editorExits.push({
+          install: row.install_id,
+          dur: num(props.dur_s) ?? 0,
+          actions: num(props.actions) ?? 0,
+          exports: num(props.exports) ?? 0,
+          last: str(props.last),
+        });
+        break;
+      case "ad_shown":
+      case "ad_closed":
+      case "ad_failed": {
+        const placement = str(props.placement) ?? "unknown";
+        if (!ads.has(placement)) ads.set(placement, []);
+        ads.get(placement)!.push({
+          install: row.install_id,
+          at,
+          event: row.event,
+          watch: num(props.watch_s),
+          wait: num(props.wait_ms),
+          earned: typeof props.earned === "boolean" ? props.earned : null,
+          reason: str(props.reason),
+        });
+        break;
+      }
+      case "error_shown":
+      case "export_failed":
+      case "youtube_upload_failed":
+      case "tiktok_post_failed":
+      case "editor_load_failed":
+      case "media_pick_failed":
+      case "project_create_failed":
+      case "auto_captions_failed": {
+        const detail = str(props.error) ?? str(props.reason) ?? "";
+        const where = str(props.scr) ?? "";
+        errors.push({ install: row.install_id, key: [row.event, detail, where].filter(Boolean).join(" · ") });
+        break;
+      }
+      case "screen_exit": {
+        const screen = str(props.screen);
+        const dur = num(props.dur_s);
+        if (screen && dur != null) screenTime.push({ install: row.install_id, screen, dur });
+        break;
+      }
+    }
+  }
+
+  // Cohort: first runs inside the window (optionally store installs only).
+  const cohort = [...tracks.values()].filter(
+    (t) =>
+      t.firstAt >= opts.cohortSince &&
+      (!opts.storeOnly || t.installer === "app_store" || t.installer === "play"),
+  );
+  const inCohort = new Set(cohort.map((t) => t.id));
+  for (const t of cohort) {
+    const firstDay = dayIndex(t.firstAt);
+    if ([...t.activeDays].some((d) => d > firstDay)) t.steps.add("returned");
+  }
+
+  const platforms = ["all", "ios", "android"] as const;
+  const funnel = Object.fromEntries(
+    platforms.map((p) => {
+      const group = p === "all" ? cohort : cohort.filter((t) => t.platform === p);
+      return [p, Object.fromEntries(FUNNEL.map((s) => [s.key, group.filter((t) => t.steps.has(s.key)).length]))];
+    }),
+  ) as Record<(typeof platforms)[number], Record<FunnelKey, number>>;
+
+  // Day-N retention: active again exactly N days after the first run day,
+  // over installs old enough to have had that day.
+  const today = dayIndex(now);
+  const retentionFor = (group: InstallTrack[]) =>
+    Object.fromEntries(
+      [1, 3, 7].map((n) => {
+        const eligible = group.filter((t) => dayIndex(t.firstAt) + n <= today);
+        const returned = eligible.filter((t) => t.activeDays.has(dayIndex(t.firstAt) + n));
+        return [`d${n}`, { eligible: eligible.length, returned: returned.length }];
+      }),
+    );
+  const retention = {
+    all: retentionFor(cohort),
+    ios: retentionFor(cohort.filter((t) => t.platform === "ios")),
+    android: retentionFor(cohort.filter((t) => t.platform === "android")),
+  };
+  const byDay = new Map<number, InstallTrack[]>();
+  for (const t of cohort) {
+    const d = dayIndex(t.firstAt);
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d)!.push(t);
+  }
+  const cohorts = [...byDay.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([d, group]) => ({
+      day: new Date(d * DAY).toISOString().slice(0, 10),
+      installs: group.length,
+      ...Object.fromEntries(
+        [1, 3, 7].map((n) => [
+          `d${n}`,
+          d + n <= today ? group.filter((t) => t.activeDays.has(d + n)).length : null,
+        ]),
+      ),
+    }));
+
+  // Who left, and the last thing they did / saw.
+  const churned = cohort.filter((t) => now - t.lastAt >= churnMs && now - t.firstAt >= churnMs);
+  const lastEvent = new Map<string, number>();
+  const lastScreen = new Map<string, number>();
+  const furthest = new Map<string, number>();
+  let leftRightAfterAd = 0;
+  for (const t of churned) {
+    bump(lastEvent, t.lastEvent);
+    bump(lastScreen, t.lastScreen ?? "(없음)");
+    const reached = [...FUNNEL].reverse().find((s) => t.steps.has(s.key));
+    bump(furthest, reached?.label ?? "-");
+    if (t.lastAdAt != null && t.lastAt - t.lastAdAt <= 5 * 60_000) leftRightAfterAd++;
+  }
+
+  // Sessions of cohort installs.
+  const sessionsPerInstall = cohort.map((t) => t.sessions.size).filter((n) => n > 0);
+  const lengths = [...sessionLength.values()];
+
+  // Ads by placement (cohort installs).
+  const adReport = [...ads.entries()].map(([placement, list]) => {
+    const mine = list.filter((a) => inCohort.has(a.install));
+    const shown = mine.filter((a) => a.event === "ad_shown");
+    const closed = mine.filter((a) => a.event === "ad_closed");
+    const failed = mine.filter((a) => a.event === "ad_failed");
+    const failReasons = new Map<string, number>();
+    for (const f of failed) bump(failReasons, f.reason ?? "unknown");
+    const viewers = new Set(closed.map((a) => a.install));
+    const viewerTracks = cohort.filter((t) => viewers.has(t.id));
+    const cameBack = viewerTracks.filter((t) => {
+      const lastAd = t.lastAdAt ?? 0;
+      return [...t.activeDays].some((d) => d > dayIndex(lastAd));
+    }).length;
+    return {
+      placement,
+      shown: shown.length,
+      closed: closed.length,
+      earned: closed.filter((a) => a.earned).length,
+      failed: failed.length,
+      failReasons: top(failReasons),
+      medianWatchS: median(closed.map((a) => a.watch ?? 0)),
+      maxWatchS: Math.max(0, ...closed.map((a) => a.watch ?? 0)),
+      medianWaitMs: median(shown.map((a) => a.wait ?? 0)),
+      viewers: viewers.size,
+      viewersCameBack: cameBack,
+    };
+  });
+  const sawAd = cohort.filter((t) => t.sawAd);
+  const noAd = cohort.filter((t) => !t.sawAd);
+  const returnedShare = (group: InstallTrack[]) => ({
+    installs: group.length,
+    returned: group.filter((t) => t.steps.has("returned")).length,
+  });
+
+  // Editor visits of cohort installs.
+  const visits = editorExits.filter((v) => inCohort.has(v.install));
+  const visitLast = new Map<string, number>();
+  for (const v of visits) if (!v.exports) bump(visitLast, v.last ?? "(작업 없음)");
+
+  const errorCounts = new Map<string, number>();
+  for (const e of errors) if (inCohort.has(e.install)) bump(errorCounts, e.key);
+
+  const screenDur = new Map<string, number[]>();
+  for (const s of screenTime) {
+    if (!inCohort.has(s.install)) continue;
+    if (!screenDur.has(s.screen)) screenDur.set(s.screen, []);
+    screenDur.get(s.screen)!.push(s.dur);
+  }
+
+  return {
+    cohortSize: cohort.length,
+    funnel,
+    retention,
+    cohorts,
+    churn: {
+      days: opts.churnDays ?? 3,
+      churned: churned.length,
+      lastEvent: top(lastEvent),
+      lastScreen: top(lastScreen),
+      furthestStep: top(furthest),
+      leftRightAfterAd,
+    },
+    sessions: {
+      installsWithSessions: sessionsPerInstall.length,
+      medianPerInstall: median(sessionsPerInstall),
+      medianLengthS: median(lengths),
+      measured: lengths.length,
+    },
+    ads: {
+      placements: adReport,
+      sawAd: returnedShare(sawAd),
+      noAd: returnedShare(noAd),
+    },
+    editor: {
+      visits: visits.length,
+      medianDurS: median(visits.map((v) => v.dur)),
+      noAction: visits.filter((v) => v.actions === 0).length,
+      noExport: visits.filter((v) => v.exports === 0).length,
+      lastActionWithoutExport: top(visitLast),
+    },
+    errors: top(errorCounts, 15),
+    screens: [...screenDur.entries()]
+      .map(([screen, durs]) => ({ screen, views: durs.length, medianS: median(durs) }))
+      .sort((a, b) => b.views - a.views),
+  };
+}
