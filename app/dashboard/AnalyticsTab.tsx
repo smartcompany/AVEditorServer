@@ -150,20 +150,29 @@ export default function AnalyticsTab({ mode }: Props) {
             {r}일
           </button>
         ))}
-        <label style={{ ...ui.checkRow, marginBottom: 0 }} title="이 날짜(한국 시간 0시)부터만 집계 · 이전 기록은 삭제되지 않음">
-          기준일
+        <div style={{ ...ui.checkRow, marginBottom: 0 }} title="이 날짜(한국 시간 0시)부터만 집계 · 이전 기록은 삭제되지 않음">
+          <span>기준일</span>
           <input
             type="date"
             value={from}
+            max={new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })}
             onChange={(e) => changeFrom(e.target.value)}
-            style={ui.input}
+            // Open the calendar on any click, not only on the (tiny) icon.
+            onClick={(e) => {
+              try {
+                e.currentTarget.showPicker();
+              } catch {
+                /* older browsers: typing still works */
+              }
+            }}
+            style={{ ...ui.input, colorScheme: "dark", cursor: "pointer", minWidth: 140 }}
           />
           {from ? (
             <button type="button" onClick={() => changeFrom("")} style={ui.btnTiny}>
               해제
             </button>
           ) : null}
-        </label>
+        </div>
         <select value={platform} onChange={(e) => setPlatform(e.target.value)} style={ui.input}>
           <option value="">전체</option>
           <option value="ios">iOS</option>
