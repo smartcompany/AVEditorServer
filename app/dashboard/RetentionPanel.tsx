@@ -115,7 +115,6 @@ export default function RetentionPanel({ days, from }: { days: number; from: str
     try {
       const qs = new URLSearchParams({
         days: String(Math.min(days, 90)),
-        ...(from ? { from } : {}),
         churn: String(churnDays),
       });
       if (storeOnly) qs.set("store", "1");
@@ -137,7 +136,8 @@ export default function RetentionPanel({ days, from }: { days: number; from: str
     void load();
   }, [load]);
 
-  const exportHref = `/api/analytics/export?days=${Math.min(days, 180)}${from ? `&from=${from}` : ""}`;
+  // The server starts the export at the saved 기준일 when there is one.
+  const exportHref = `/api/analytics/export?days=${Math.min(days, 180)}`;
 
   return (
     <div style={{ marginBottom: 24 }}>

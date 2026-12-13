@@ -1,5 +1,5 @@
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { FUNNEL, buildRetention, fetchEvents, parseBaseline, windowStart } from "@/lib/retention";
+import { FUNNEL, buildRetention, fetchEvents, resolveBaseline, windowStart } from "@/lib/retention";
 import { hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -22,8 +22,8 @@ export async function GET(request: Request) {
   const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 30));
   const churnDays = Math.min(14, Math.max(1, Number(url.searchParams.get("churn")) || 3));
   const storeOnly = url.searchParams.get("store") === "1";
-  // `from=YYYY-MM-DD`: only installs from this date (e.g. ads start).
-  const baseline = parseBaseline(url.searchParams.get("from"));
+  // Saved "기준일" (or `from=`): only installs from this date.
+  const { baseline, from } = await resolveBaseline(url);
   const cohortSince = windowStart(days, baseline);
   try {
     const { rows, truncated } = await fetchEvents({
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     return Response.json(
       {
         days,
-        from: baseline != null ? url.searchParams.get("from") : null,
+        from,
         storeOnly,
         truncated,
         rows: rows.length,

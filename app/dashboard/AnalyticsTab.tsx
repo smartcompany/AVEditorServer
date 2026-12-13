@@ -50,7 +50,6 @@ type Props = {
 };
 
 const RANGES = [7, 30, 90] as const;
-const FROM_KEY = "dashboard.analytics.from";
 
 function pct(part: number, whole: number): string {
   if (!whole) return "–";
@@ -69,28 +68,46 @@ function Bar({ value, max, color }: { value: number; max: number; color: string 
 export default function AnalyticsTab({ mode }: Props) {
   const [days, setDays] = useState<number>(30);
   const [platform, setPlatform] = useState<string>("");
-  // "기준일": count only from this date (e.g. when ads started); kept in
-  // this browser so it survives reloads.
+  // "기준일": count only from this date (e.g. when ads started). Saved on
+  // the server so the raw export and every browser use the same date.
   const [from, setFrom] = useState<string>("");
+  const [fromReady, setFromReady] = useState(false);
+  const [fromSaving, setFromSaving] = useState(false);
   useEffect(() => {
-    setFrom(window.localStorage.getItem(FROM_KEY) ?? "");
+    void fetch("/api/analytics/config", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c: { baseline?: string | null } | null) => setFrom(c?.baseline ?? ""))
+      .catch(() => undefined)
+      .finally(() => setFromReady(true));
   }, []);
-  const changeFrom = (value: string) => {
-    setFrom(value);
-    if (value) window.localStorage.setItem(FROM_KEY, value);
-    else window.localStorage.removeItem(FROM_KEY);
+  const changeFrom = async (value: string) => {
+    setFromSaving(true);
+    try {
+      const r = await fetch("/api/analytics/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseline: value || null }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      // Only after it is saved: the views reload and the server reads it.
+      setFrom(value);
+    } catch (e) {
+      window.alert(`기준일 저장 실패: ${String(e)}`);
+    } finally {
+      setFromSaving(false);
+    }
   };
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [error, setError] = useState<{ code: string; message?: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
+    if (!fromReady) return; // wait for the saved 기준일
     setLoading(true);
     setError(null);
     try {
       const qs = new URLSearchParams({ days: String(days) });
       if (platform) qs.set("platform", platform);
-      if (from) qs.set("from", from);
       const res = await fetch(`/api/analytics?${qs}`, {
         cache: "no-store",
       });
@@ -106,7 +123,7 @@ export default function AnalyticsTab({ mode }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [days, platform, from]);
+  }, [days, platform, from, fromReady]);
 
   useEffect(() => {
     void load();
@@ -156,7 +173,8 @@ export default function AnalyticsTab({ mode }: Props) {
             type="date"
             value={from}
             max={new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })}
-            onChange={(e) => changeFrom(e.target.value)}
+            disabled={!fromReady || fromSaving}
+            onChange={(e) => void changeFrom(e.target.value)}
             // Open the calendar on any click, not only on the (tiny) icon.
             onClick={(e) => {
               try {
@@ -168,7 +186,12 @@ export default function AnalyticsTab({ mode }: Props) {
             style={{ ...ui.input, colorScheme: "dark", cursor: "pointer", minWidth: 140 }}
           />
           {from ? (
-            <button type="button" onClick={() => changeFrom("")} style={ui.btnTiny}>
+            <button
+              type="button"
+              disabled={fromSaving}
+              onClick={() => void changeFrom("")}
+              style={ui.btnTiny}
+            >
               해제
             </button>
           ) : null}
@@ -299,7 +322,7 @@ export default function AnalyticsTab({ mode }: Props) {
   return (
     <div>
       {header}
-      <RetentionPanel days={days} from={from} />
+      {fromReady ? <RetentionPanel days={days} from={from} /> : null}
       <div style={ui.cards}>
         <Card
           label="신규 설치 (스토어)"

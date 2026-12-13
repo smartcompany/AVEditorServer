@@ -1,6 +1,6 @@
 import { EVENTS_TABLE, FUNNEL_STEPS } from "@/lib/analytics";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { parseBaseline, windowStart } from "@/lib/retention";
+import { resolveBaseline, windowStart } from "@/lib/retention";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -25,8 +25,8 @@ export async function GET(request: Request) {
   const days = Math.min(365, Math.max(1, Number(url.searchParams.get("days")) || 30));
   const platformParam = url.searchParams.get("platform");
   const platform = platformParam === "ios" || platformParam === "android" ? platformParam : null;
-  // `from=YYYY-MM-DD`: count only from this date (e.g. when ads started).
-  const baseline = parseBaseline(url.searchParams.get("from"));
+  // Saved "기준일" (or `from=`): count only from this date.
+  const { baseline, from } = await resolveBaseline(url);
   const since = new Date(windowStart(days, baseline)).toISOString();
 
   const db = getSupabaseAdmin();
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
       days,
       platform,
       since,
-      from: baseline != null ? url.searchParams.get("from") : null,
+      from,
       funnel: FUNNEL_STEPS,
       totals: (totals.data ?? []) as TotalRow[],
       daily: (daily.data ?? []) as DailyRow[],

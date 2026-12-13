@@ -1,3 +1,4 @@
+import { getAnalyticsConfig, normalizeBaseline } from "@/lib/analytics-config";
 /**
  * Retention / drop-off report built from raw `aveditor_events` rows: who
  * installed, how far they got (edit → export → share), whether they came
@@ -28,6 +29,19 @@ export function parseBaseline(value: string | null): number | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const ms = Date.parse(`${value}T00:00:00+09:00`);
   return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * The baseline for a request: `?from=YYYY-MM-DD` if given (`?from=none`
+ * ignores it), otherwise the one saved on the dashboard.
+ */
+export async function resolveBaseline(
+  url: URL,
+): Promise<{ baseline: number | null; from: string | null }> {
+  const param = url.searchParams.get("from");
+  const from =
+    param != null ? normalizeBaseline(param) : (await getAnalyticsConfig()).baseline;
+  return { baseline: parseBaseline(from), from: parseBaseline(from) != null ? from : null };
 }
 
 /** The later of "last [days] days" and the baseline date. */
