@@ -102,7 +102,7 @@ function CountTable({ title, rows, empty }: { title: string; rows: Count[]; empt
 }
 
 /** Funnel by OS, D1/3/7 retention, drop-off, ads vs return (사용자 흐름 tab). */
-export default function RetentionPanel({ days }: { days: number }) {
+export default function RetentionPanel({ days, from }: { days: number; from: string }) {
   const [storeOnly, setStoreOnly] = useState(false);
   const [churnDays, setChurnDays] = useState(3);
   const [data, setData] = useState<Report | null>(null);
@@ -115,6 +115,7 @@ export default function RetentionPanel({ days }: { days: number }) {
     try {
       const qs = new URLSearchParams({
         days: String(Math.min(days, 90)),
+        ...(from ? { from } : {}),
         churn: String(churnDays),
       });
       if (storeOnly) qs.set("store", "1");
@@ -130,13 +131,13 @@ export default function RetentionPanel({ days }: { days: number }) {
     } finally {
       setLoading(false);
     }
-  }, [days, storeOnly, churnDays]);
+  }, [days, from, storeOnly, churnDays]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const exportHref = `/api/analytics/export?days=${Math.min(days, 180)}`;
+  const exportHref = `/api/analytics/export?days=${Math.min(days, 180)}${from ? `&from=${from}` : ""}`;
 
   return (
     <div style={{ marginBottom: 24 }}>
@@ -144,7 +145,7 @@ export default function RetentionPanel({ days }: { days: number }) {
         <div>
           <h2 style={{ ...ui.h3, margin: 0, fontSize: 18 }}>리텐션 · 이탈</h2>
           <p style={ui.sub}>
-            최근 {Math.min(days, 90)}일 안에 처음 실행한 기기 기준
+            {from ? `기준일 ${from} 이후` : `최근 ${Math.min(days, 90)}일 안에`} 처음 실행한 기기 기준
             {data ? ` · ${data.cohortSize}대 · 이벤트 ${data.rows.toLocaleString()}건` : ""}
             {data?.truncated ? " · 일부만 집계됨" : ""}
           </p>

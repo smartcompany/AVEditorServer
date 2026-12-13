@@ -50,6 +50,7 @@ type Props = {
 };
 
 const RANGES = [7, 30, 90] as const;
+const FROM_KEY = "dashboard.analytics.from";
 
 function pct(part: number, whole: number): string {
   if (!whole) return "–";
@@ -68,6 +69,17 @@ function Bar({ value, max, color }: { value: number; max: number; color: string 
 export default function AnalyticsTab({ mode }: Props) {
   const [days, setDays] = useState<number>(30);
   const [platform, setPlatform] = useState<string>("");
+  // "기준일": count only from this date (e.g. when ads started); kept in
+  // this browser so it survives reloads.
+  const [from, setFrom] = useState<string>("");
+  useEffect(() => {
+    setFrom(window.localStorage.getItem(FROM_KEY) ?? "");
+  }, []);
+  const changeFrom = (value: string) => {
+    setFrom(value);
+    if (value) window.localStorage.setItem(FROM_KEY, value);
+    else window.localStorage.removeItem(FROM_KEY);
+  };
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [error, setError] = useState<{ code: string; message?: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -78,6 +90,7 @@ export default function AnalyticsTab({ mode }: Props) {
     try {
       const qs = new URLSearchParams({ days: String(days) });
       if (platform) qs.set("platform", platform);
+      if (from) qs.set("from", from);
       const res = await fetch(`/api/analytics?${qs}`, {
         cache: "no-store",
       });
@@ -93,7 +106,7 @@ export default function AnalyticsTab({ mode }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [days, platform]);
+  }, [days, platform, from]);
 
   useEffect(() => {
     void load();
@@ -122,7 +135,8 @@ export default function AnalyticsTab({ mode }: Props) {
       <div>
         <h1 style={ui.h1}>{mode === "revenue" ? "수익 (구독 · 광고)" : "사용자 흐름"}</h1>
         <p style={ui.sub}>
-          최근 {days}일 · {platform || "전체 플랫폼"} · 디버그 빌드 이벤트는 제외됨
+          최근 {days}일{from ? ` · 기준일 ${from} 이후` : ""} · {platform || "전체 플랫폼"} · 디버그
+          빌드 이벤트는 제외됨
         </p>
       </div>
       <div style={ui.actions}>
@@ -136,6 +150,20 @@ export default function AnalyticsTab({ mode }: Props) {
             {r}일
           </button>
         ))}
+        <label style={{ ...ui.checkRow, marginBottom: 0 }} title="이 날짜(한국 시간 0시)부터만 집계 · 이전 기록은 삭제되지 않음">
+          기준일
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => changeFrom(e.target.value)}
+            style={ui.input}
+          />
+          {from ? (
+            <button type="button" onClick={() => changeFrom("")} style={ui.btnTiny}>
+              해제
+            </button>
+          ) : null}
+        </label>
         <select value={platform} onChange={(e) => setPlatform(e.target.value)} style={ui.input}>
           <option value="">전체</option>
           <option value="ios">iOS</option>
@@ -262,7 +290,7 @@ export default function AnalyticsTab({ mode }: Props) {
   return (
     <div>
       {header}
-      <RetentionPanel days={days} />
+      <RetentionPanel days={days} from={from} />
       <div style={ui.cards}>
         <Card
           label="신규 설치 (스토어)"

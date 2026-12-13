@@ -1,5 +1,5 @@
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { fetchEvents } from "@/lib/retention";
+import { fetchEvents, parseBaseline, windowStart } from "@/lib/retention";
 import { hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -21,13 +21,15 @@ export async function GET(request: Request) {
   const days = Math.min(180, Math.max(1, Number(url.searchParams.get("days")) || 30));
   const p = url.searchParams.get("platform");
   const platform = p === "ios" || p === "android" ? p : null;
-  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const baseline = parseBaseline(url.searchParams.get("from"));
+  const since = new Date(windowStart(days, baseline)).toISOString();
   try {
     const { rows, truncated } = await fetchEvents({ since, platform });
     const stamp = new Date().toISOString().slice(0, 10);
     const body = JSON.stringify({
       exportedAt: new Date().toISOString(),
       days,
+      from: baseline != null ? url.searchParams.get("from") : null,
       platform,
       truncated,
       count: rows.length,

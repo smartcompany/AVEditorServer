@@ -19,6 +19,23 @@ export type EventRow = {
   created_at: string;
 };
 
+/**
+ * Dashboard "기준일" (YYYY-MM-DD, Korea time midnight) as epoch ms, or null.
+ * Lets the user start counting from e.g. the day ads began without deleting
+ * older rows.
+ */
+export function parseBaseline(value: string | null): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = Date.parse(`${value}T00:00:00+09:00`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** The later of "last [days] days" and the baseline date. */
+export function windowStart(days: number, baseline: number | null): number {
+  const start = Date.now() - days * 86_400_000;
+  return baseline != null && baseline > start ? baseline : start;
+}
+
 const PAGE = 1000;
 export const MAX_ROWS = 200_000;
 
