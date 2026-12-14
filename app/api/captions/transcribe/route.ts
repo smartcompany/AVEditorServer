@@ -31,7 +31,10 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  * `x-pay`: `ad` (default), `pass` (a saved free run) or `credits`.
  * `x-pay: credits` (+ `x-install-id`, the credit device key) charges the
  * dashboard-set auto captions cost first and refunds it if recognition
- * fails or finds no speech (`refunded`); the response then carries `balance`. 402 `insufficient_credits`
+ * fails (`refunded`); the response then carries `balance`. When it finds no
+ * speech the credits stay charged if the app sends `x-no-speech: pass` (it
+ * gives a free run instead, so music can't be re-sent forever at our API
+ * cost); older apps without the header still get the refund. 402 `insufficient_credits`
  * with `need` / `balance` when short. Otherwise the app showed an ad.
  */
 export async function POST(request: Request) {
@@ -109,10 +112,12 @@ export async function POST(request: Request) {
       seconds,
       language,
     });
-    // No speech found: the user got nothing, so the credits go back.
+    // No speech found: older apps get the credits back; newer ones
+    // (`x-no-speech: pass`) give the user a free run instead.
     let refunded = 0;
     let balance = charge?.balance;
-    if (charge && result.cues.length === 0) {
+    const refundNoSpeech = request.headers.get("x-no-speech") !== "pass";
+    if (charge && result.cues.length === 0 && refundNoSpeech) {
       try {
         balance =
           (await refundFeature(charge.accountId, charge.cost, FEATURE_ID)) ??
