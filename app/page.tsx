@@ -55,7 +55,7 @@ export default function HomePage() {
             styled with any text effect or template
           </li>
           <li>Edit all texts on one screen</li>
-          <li>Trim and split clips, with 50 transitions between clips</li>
+          <li>Trim and split clips, with transitions between clips</li>
           <li>Text effects and animated text templates</li>
           <li>Background music and voice recording</li>
           <li>Export vertical (9:16) Shorts and save to the device</li>
