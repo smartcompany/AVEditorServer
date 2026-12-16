@@ -8,14 +8,23 @@
  * added there).
  */
 import { CAPTIONS_API_EVENT } from "@/lib/captions";
+import {
+  SCENE_API_EVENT,
+  SCENE_FEATURE_ID,
+  SCENE_PLACE_ACTION,
+} from "@/lib/scene-captions";
 
 export type AiAction = { id: string; label: string };
 
 /** Every AI action the dashboard knows, in display order. */
-export const AI_ACTIONS: AiAction[] = [{ id: "auto_captions", label: "자동 자막" }];
+export const AI_ACTIONS: AiAction[] = [
+  { id: "auto_captions", label: "자동 자막" },
+  { id: SCENE_FEATURE_ID, label: "AI 장면 자막" },
+  { id: SCENE_PLACE_ACTION, label: "AI 장소 찾기" },
+];
 
 /** Event names that hold AI usage rows. */
-export const AI_USAGE_EVENTS = [CAPTIONS_API_EVENT];
+export const AI_USAGE_EVENTS = [CAPTIONS_API_EVENT, SCENE_API_EVENT];
 
 /** Rows written before `props.action` existed: action by event name. */
 const LEGACY_ACTION_BY_EVENT: Record<string, string> = {
@@ -31,8 +40,8 @@ export type AiUsageEventRow = {
   props: Record<string, unknown> | null;
 };
 
-/** How the user paid for the call. */
-export type AiPaidWith = "ad" | "credits" | "pass";
+/** How the user paid for the call (`free`: the feature costs nothing). */
+export type AiPaidWith = "ad" | "credits" | "pass" | "free";
 
 export type AiUsageCall = {
   at: string;
@@ -59,7 +68,10 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 
 export function toAiUsageCall(row: AiUsageEventRow): AiUsageCall {
   const p = row.props ?? {};
-  const paid: AiPaidWith = p.paid === "credits" || p.paid === "pass" ? p.paid : "ad";
+  const paid: AiPaidWith =
+    p.paid === "credits" || p.paid === "pass" || p.paid === "free"
+      ? p.paid
+      : "ad";
   return {
     at: row.created_at,
     installId: row.install_id,
@@ -110,7 +122,7 @@ export function summarizeByUser(calls: AiUsageCall[]): AiUsageUser[] {
         seconds: 0,
         credits: 0,
         byAction: {},
-        byPaid: { ad: 0, credits: 0, pass: 0 },
+        byPaid: { ad: 0, credits: 0, pass: 0, free: 0 },
         debug: false,
         first: c.at,
         last: c.at,

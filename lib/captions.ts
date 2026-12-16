@@ -6,6 +6,8 @@
  */
 import { timingSafeEqual } from "node:crypto";
 
+import { type CaptionUsage, generateJson } from "@/lib/gemini";
+
 export const CAPTION_MAX_SECONDS = 300;
 /** 5 min at 32 kbps ≈ 1.2 MB; leave room for container overhead. */
 export const CAPTION_MAX_BYTES = 3 * 1024 * 1024;
@@ -13,38 +15,6 @@ export const CAPTION_MAX_BYTES = 3 * 1024 * 1024;
 const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 
 export type CaptionCue = { start: number; end: number; text: string };
-
-/** USD per 1M tokens (Gemini API paid tier). Input uses the audio rate for
- * the whole prompt (the text part is ~150 tokens), so this is an upper-bound
- * estimate. Update when Google changes prices or the model changes. */
-const PRICES: Record<string, { input: number; output: number }> = {
-  "gemini-3.1-flash-lite": { input: 0.5, output: 1.5 },
-};
-const FALLBACK_PRICE = { input: 0.5, output: 1.5 };
-
-export type CaptionUsage = {
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  /** Estimated USD for this call. */
-  costUsd: number;
-};
-
-function estimateUsage(
-  model: string,
-  meta: Record<string, unknown> | undefined,
-): CaptionUsage {
-  const num = (v: unknown) =>
-    typeof v === "number" && Number.isFinite(v) ? v : 0;
-  const inputTokens = num(meta?.promptTokenCount);
-  // Thinking tokens are billed as output.
-  const outputTokens =
-    num(meta?.candidatesTokenCount) + num(meta?.thoughtsTokenCount);
-  const price = PRICES[model] ?? FALLBACK_PRICE;
-  const costUsd =
-    (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
-  return { model, inputTokens, outputTokens, costUsd };
-}
 
 /** True when [provided] matches CAPTIONS_APP_KEY (constant-time compare). */
 export function isValidAppKey(provided: string | null): boolean {
@@ -55,7 +25,7 @@ export function isValidAppKey(provided: string | null): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-const LANGUAGE_NAMES: Record<string, string> = {
+export const LANGUAGE_NAMES: Record<string, string> = {
   ko: "Korean",
   en: "English",
   ja: "Japanese",
@@ -107,13 +77,22 @@ const RESPONSE_SCHEMA = {
   required: ["cues"],
 };
 
-export class CaptionError extends Error {
-  constructor(
-    public code: string,
-    public status: number,
-  ) {
-    super(code);
+/** Reads `[{start, end, text}]` from a model answer: drops broken rows, keeps
+ * times inside [seconds], sorted by start. */
+export function parseCues(raw: unknown, seconds: number): CaptionCue[] {
+  const cues: CaptionCue[] = [];
+  if (!Array.isArray(raw)) return cues;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const c = item as Record<string, unknown>;
+    const text = typeof c.text === "string" ? c.text.trim() : "";
+    const start = Math.max(0, Number(c.start));
+    const end = Math.min(seconds, Number(c.end));
+    if (!text || !Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (start >= seconds || end <= start) continue;
+    cues.push({ start, end, text });
   }
+  return cues.sort((a, b) => a.start - b.start);
 }
 
 export async function transcribeAudio(opts: {
@@ -126,91 +105,22 @@ export async function transcribeAudio(opts: {
   cues: CaptionCue[];
   usage: CaptionUsage;
 }> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new CaptionError("not_configured", 503);
   const model = process.env.GEMINI_CAPTION_MODEL?.trim() || DEFAULT_MODEL;
-
-  const body = {
-    contents: [
-      {
-        parts: [
-          {
-            inline_data: {
-              mime_type: opts.mimeType,
-              data: opts.audio.toString("base64"),
-            },
-          },
-          { text: buildPrompt(opts.language) },
-        ],
-      },
-    ],
-    generationConfig: {
-      responseMimeType: "application/json",
-      responseSchema: RESPONSE_SCHEMA,
-      temperature: 0,
-    },
-  };
-
-  // One retry for brief Gemini trouble (overload 503, rate limit 429, other
-  // 5xx), only while there is time left in the 60 s function budget, so a
-  // user who watched an ad isn't failed by a momentary spike.
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const payload = JSON.stringify(body);
-  const startedAt = Date.now();
-  let res: Response;
-  for (let attempt = 1; ; attempt++) {
-    const elapsed = Date.now() - startedAt;
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: payload,
-      signal: AbortSignal.timeout(Math.max(5_000, 55_000 - elapsed)),
-      cache: "no-store",
-    });
-    if (res.ok) break;
-    const detail = (await res.text()).slice(0, 300);
-    console.error(`[captions] gemini ${res.status} (try ${attempt}): ${detail}`);
-    const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt >= 2 || Date.now() - startedAt > 20_000) {
-      throw new CaptionError("upstream_failed", 502);
-    }
-    await new Promise((r) => setTimeout(r, 1_500));
-  }
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-    usageMetadata?: Record<string, unknown>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new CaptionError("upstream_empty", 502);
-
-  let parsed: { language?: unknown; cues?: unknown };
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new CaptionError("upstream_bad_json", 502);
-  }
-  const cues: CaptionCue[] = [];
-  if (Array.isArray(parsed.cues)) {
-    for (const raw of parsed.cues) {
-      if (!raw || typeof raw !== "object") continue;
-      const c = raw as Record<string, unknown>;
-      const t = typeof c.text === "string" ? c.text.trim() : "";
-      let start = Number(c.start);
-      let end = Number(c.end);
-      if (!t || !Number.isFinite(start) || !Number.isFinite(end)) continue;
-      start = Math.max(0, start);
-      end = Math.min(opts.seconds, end);
-      if (start >= opts.seconds || end <= start) continue;
-      cues.push({ start, end, text: t });
-    }
-  }
-  cues.sort((a, b) => a.start - b.start);
-  const usage = estimateUsage(model, data.usageMetadata);
+  const { json, usage } = await generateJson({
+    tag: "captions",
+    model,
+    media: opts.audio,
+    mimeType: opts.mimeType,
+    prompt: buildPrompt(opts.language),
+    schema: RESPONSE_SCHEMA,
+    temperature: 0,
+  });
+  const cues = parseCues(json.cues, opts.seconds);
   console.log(
     `[captions] ${model} ${opts.seconds.toFixed(1)}s lang=${opts.language ?? "auto"} cues=${cues.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   return {
-    language: typeof parsed.language === "string" ? parsed.language : null,
+    language: typeof json.language === "string" ? json.language : null,
     cues,
     usage,
   };

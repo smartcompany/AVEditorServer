@@ -1,0 +1,164 @@
+/** Request handling shared by the caption routes: upload checks, credit
+ * charge / refund and the usage row for the dashboard. */
+import { NextResponse } from "next/server";
+
+import { EVENTS_TABLE } from "@/lib/analytics";
+import { isValidAppKey } from "@/lib/captions";
+import { refundFeature, spendFeature } from "@/lib/credit-accounts";
+import type { CaptionUsage } from "@/lib/gemini";
+import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
+
+const INSTALL_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+const fail = (error: string, status: number) =>
+  NextResponse.json({ error }, { status });
+
+/** Checks key, type, length and size, then reads the body. A `NextResponse`
+ * is the error to return. */
+export async function readMedia(
+  request: Request,
+  opts: {
+    types: ReadonlySet<string>;
+    /** Header carrying the media length in seconds. */
+    secondsHeader: string;
+    maxSeconds: number;
+    maxBytes: number;
+  },
+): Promise<{ media: Buffer; seconds: number } | NextResponse> {
+  if (!isValidAppKey(request.headers.get("x-app-key"))) {
+    return fail("unauthorized", 401);
+  }
+  const mimeType = (request.headers.get("content-type") ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (!opts.types.has(mimeType)) return fail("unsupported_type", 415);
+  const seconds = Number(request.headers.get(opts.secondsHeader));
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return fail("bad_duration", 400);
+  }
+  if (seconds > opts.maxSeconds + 1) return fail("too_long", 413);
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > opts.maxBytes) return fail("too_large", 413);
+  const media = Buffer.from(await request.arrayBuffer());
+  if (media.length === 0) return fail("empty", 400);
+  if (media.length > opts.maxBytes) return fail("too_large", 413);
+  return { media, seconds };
+}
+
+export type CreditCharge = { accountId: string; cost: number; balance: number };
+
+/** Charges [featureId] when the app sent `x-pay: credits`; null when paid
+ * another way (ad / free run). A `NextResponse` is the error to return. */
+export async function chargeCredits(
+  request: Request,
+  featureId: string,
+): Promise<CreditCharge | null | NextResponse> {
+  if (request.headers.get("x-pay") !== "credits") return null;
+  const deviceKey = request.headers.get("x-install-id")?.trim() ?? "";
+  if (!INSTALL_ID.test(deviceKey) || !hasSupabaseConfig()) {
+    return fail("credits_unavailable", 400);
+  }
+  try {
+    const spent = await spendFeature(deviceKey, featureId);
+    return {
+      accountId: spent.account.id,
+      cost: spent.cost,
+      balance: spent.account.balance,
+    };
+  } catch (e) {
+    const err = e as Error & { need?: number; balance?: number };
+    if (err.message === "insufficient_credits") {
+      return NextResponse.json(
+        {
+          error: "insufficient_credits",
+          need: err.need ?? 0,
+          balance: err.balance ?? 0,
+        },
+        { status: 402 },
+      );
+    }
+    if (err.message === "concurrent_update") {
+      return fail("concurrent_update", 409);
+    }
+    console.error(`[captions] ${featureId} credit spend failed:`, e);
+    return fail("credits_failed", 500);
+  }
+}
+
+/** Gives [charge] back. Returns the new balance, or null when it failed
+ * (logged). */
+export async function refundCharge(
+  charge: CreditCharge,
+  featureId: string,
+): Promise<{ balance: number } | null> {
+  try {
+    const balance = await refundFeature(
+      charge.accountId,
+      charge.cost,
+      featureId,
+    );
+    return { balance: balance ?? charge.balance };
+  } catch (e) {
+    console.error(`[captions] ${featureId} refund failed:`, e);
+    return null;
+  }
+}
+
+/** How the call was paid: credits, a saved free run (`pass`), an ad, or
+ * nothing (`free`). */
+function paidWith(h: Headers, credits: number): string {
+  if (credits > 0) return "credits";
+  const pay = h.get("x-pay");
+  return pay === "pass" || pay === "free" ? pay : "ad";
+}
+
+/** One row per billed Gemini call, for the dashboard. */
+export async function recordUsage(
+  request: Request,
+  event: string,
+  action: string,
+  usage: CaptionUsage & {
+    seconds: number;
+    language: string | null;
+    /** Result size (cues, place names). */
+    results: number;
+    /** Credits kept for this call (after any refund). */
+    paidCredits: number;
+    /** Credits given back because nothing was found. */
+    refundedCredits: number;
+  },
+) {
+  if (!hasSupabaseConfig()) return;
+  const h = request.headers;
+  const rawId = h.get("x-install-id") ?? "";
+  try {
+    const { error } = await getSupabaseAdmin()
+      .from(EVENTS_TABLE)
+      .insert({
+        install_id: INSTALL_ID.test(rawId) ? rawId : "unknown-install",
+        platform: (h.get("x-platform") ?? "").slice(0, 16) || null,
+        app_version: (h.get("x-app-version") ?? "").slice(0, 32) || null,
+        event,
+        props: {
+          action,
+          model: usage.model,
+          seconds: Math.round(usage.seconds * 10) / 10,
+          input_tokens: usage.inputTokens,
+          output_tokens: usage.outputTokens,
+          cost_usd: Number(usage.costUsd.toFixed(6)),
+          language: usage.language ?? "auto",
+          cues: usage.results,
+          paid: paidWith(h, usage.paidCredits + usage.refundedCredits),
+          credits: usage.paidCredits,
+          ...(usage.refundedCredits > 0
+            ? { refunded_credits: usage.refundedCredits }
+            : {}),
+          debug: h.get("x-app-debug") === "1",
+        },
+      });
+    if (error) console.error("[captions] usage insert failed:", error.message);
+  } catch (e) {
+    console.error("[captions] usage insert failed:", e);
+  }
+}

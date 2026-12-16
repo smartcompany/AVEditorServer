@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { ui } from "./ui";
 
-type Paid = "ad" | "credits" | "pass";
+type Paid = "ad" | "credits" | "pass" | "free";
 
 type Call = {
   at: string;
@@ -53,6 +53,7 @@ const PAID_LABELS: Record<Paid, string> = {
   ad: "광고",
   credits: "크레딧",
   pass: "무료 1회권",
+  free: "무료 기능",
 };
 
 /**

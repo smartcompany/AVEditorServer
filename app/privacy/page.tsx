@@ -34,7 +34,7 @@ export default function PrivacyPage() {
         </p>
         <p>
           You can delete your app account in Settings → Delete account. That
-          removes account-linked server data described in section 12. Store
+          removes account-linked server data described in section 14. Store
           subscriptions are managed separately in your App Store or Google Play
           account and are not canceled automatically when you delete the app
           account.
@@ -256,7 +256,26 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="13. Retention and deletion">
+      <Section title="13. AI scene captions">
+        <p>
+          When you use AI scene captions or &quot;Find the place&quot;, the app
+          makes a small silent copy of your video (one low-resolution picture
+          per second, up to the first 60 seconds, without sound or location
+          data) and sends it to our server together with the short description
+          you typed, if any. Our server passes them to Google&apos;s Gemini API
+          to write captions or suggest where the video was filmed. The pictures
+          may show people if they appear in your video; we do not use them to
+          identify anyone. We do not store the pictures, your description or
+          the captions on our server. Google processes the request as our
+          service provider under the{" "}
+          <a href="https://ai.google.dev/gemini-api/terms">
+            Gemini API Additional Terms of Service
+          </a>
+          . Nothing is sent unless you start one of these features.
+        </p>
+      </Section>
+
+      <Section title="14. Retention and deletion">
         <p>
           Videos and projects remain on your device and are removed when you delete
           them in the app or uninstall the app. YouTube OAuth tokens for upload are
@@ -274,14 +293,14 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="14. Children">
+      <Section title="15. Children">
         <p>
           The app is not directed at children under 13, and we do not knowingly
           collect personal information from children.
         </p>
       </Section>
 
-      <Section title="15. Changes and contact">
+      <Section title="16. Changes and contact">
         <p>
           If this policy changes, we will post the update on this page and revise
           the effective date. Contact: {contact}

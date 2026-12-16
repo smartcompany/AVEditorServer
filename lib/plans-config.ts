@@ -56,6 +56,7 @@ export const CREDIT_FEATURES: {
   defaultCost: number;
 }[] = [
   { id: "auto_captions", label: "자동 자막", unit: "1회", defaultCost: 30 },
+  { id: "scene_captions", label: "AI 장면 자막", unit: "1회", defaultCost: 30 },
 ];
 
 export function defaultFeatureCosts(): Record<string, number> {

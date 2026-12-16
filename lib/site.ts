@@ -4,7 +4,7 @@ export const SITE = {
   /** Shown as the contact on the policy pages and in Google OAuth review. */
   supportEmail: "gunnylove@gmail.com",
   /** Last update of the privacy policy / terms (YYYY-MM-DD). */
-  policyDate: "2026-12-10",
+  policyDate: "2026-12-16",
   playStoreUrl: "https://play.google.com/store/apps/details?id=com.smartcompany.aveditor",
   appStoreUrl: "https://apps.apple.com/app/id6834324336",
   /**
