@@ -37,6 +37,11 @@ export function isSceneLanguage(v: string | null): v is string {
   return v !== null && Object.hasOwn(LANGUAGE_NAMES, v);
 }
 
+/** Captions that fill [seconds] at about 4 s each, pauses included. */
+function cueTarget(seconds: number): number {
+  return Math.min(MAX_CUES, Math.max(1, Math.round(seconds / 4)));
+}
+
 function buildPrompt(opts: {
   seconds: number;
   language: string;
@@ -54,8 +59,9 @@ How to write:
 - The first caption is a hook, the last one a closing thought, and the ones between move the story on.
 - Viewers already see the picture: do not just describe it. Avoid clichés such as "magnificent", "beautiful scenery", "frozen in time".
 - Natural native phrasing, one speech style throughout.
-- 2 to 4 seconds each, at most ${cjk ? 16 : 36} characters including spaces, no emoji, hashtags or line breaks, at most ${MAX_CUES} captions.
-- Fit what is on screen at that time, in order, never overlapping, the last one ending by ${opts.seconds.toFixed(1)}.
+- 2 to 4 seconds each, at most ${cjk ? 16 : 36} characters including spaces, no emoji, hashtags or line breaks.
+- Cover the whole video, spread evenly from 0 to ${opts.seconds.toFixed(1)} with pauses of at most 3 seconds, the last caption within the final 4 seconds: about ${cueTarget(opts.seconds)} captions.
+- Fit what is on screen at that time, in order, never overlapping, none ending after ${opts.seconds.toFixed(1)}.
 - Leave out any fact you are not sure of, above all dates and centuries. Never invent what the creator did, touched, smelled, heard or felt, or events that are not shown.
 - Do not describe or comment on people's identity or looks.
 Times are seconds from the start.`;
