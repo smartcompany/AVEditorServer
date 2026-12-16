@@ -23,7 +23,7 @@ const MODEL = "gemini-3.8-flash";
 
 const TONES = {
   info: "a good travel guide: specific, useful, polite (Korean: -요 endings).",
-  mood: "a quiet personal diary: understated, concrete, few big words.",
+  mood: "a warm, gentle voice sharing a travel moment with the viewer: soft and calm, a little lyrical but easy to understand, complete sentences. Polite and friendly, never blunt diary style (Korean: soft -요 endings such as -네요, -어요, -죠, never -다 or 반말; Japanese: です/ます).",
   fun: "a witty friend: short deadpan jokes about what is on screen, casual speech.",
 } as const;
 export type SceneTone = keyof typeof TONES;
