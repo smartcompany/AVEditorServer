@@ -258,20 +258,19 @@ export default function PrivacyPage() {
 
       <Section title="13. AI scene captions">
         <p>
-          When you use AI scene captions or &quot;Find the place&quot;, the app
-          makes a small silent copy of your video (one low-resolution picture
-          per second, up to the first 60 seconds, without sound or location
-          data) and sends it to our server together with the short description
-          you typed, if any. Our server passes them to Google&apos;s Gemini API
-          to write captions or suggest where the video was filmed. The pictures
-          may show people if they appear in your video; we do not use them to
-          identify anyone. We do not store the pictures, your description or
-          the captions on our server. Google processes the request as our
-          service provider under the{" "}
+          When you use AI scene captions, the app makes a small silent
+          copy of your video (one low-resolution picture per second, up to
+          the first 60 seconds, without sound or location data) and sends
+          it to our server, which passes it to Google&apos;s Gemini API to
+          write captions, which may name a recognizable landmark shown in
+          the video. The pictures may show people if they appear in your
+          video; we do not use them to identify anyone. We do not store
+          the pictures or the captions on our server. Google processes the
+          request as our service provider under the{" "}
           <a href="https://ai.google.dev/gemini-api/terms">
             Gemini API Additional Terms of Service
           </a>
-          . Nothing is sent unless you start one of these features.
+          . Nothing is sent unless you start this feature.
         </p>
       </Section>
 

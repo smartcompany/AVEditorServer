@@ -12,7 +12,6 @@ import {
   SCENE_FEATURE_ID,
   SCENE_MAX_BYTES,
   SCENE_MAX_SECONDS,
-  cleanPlace,
   isSceneLanguage,
   isSceneTone,
   writeSceneCaptions,
@@ -28,8 +27,7 @@ const ALLOWED_TYPES = new Set(["video/mp4"]);
  * POST /api/captions/scene — captions written from what the video shows.
  *
  * Headers: `x-app-key`, `x-video-seconds`, `Content-Type: video/mp4`.
- * Query: `lang` (caption language), `tone` (`info` | `mood` | `fun`),
- * `place` (optional line from the user: where / what was filmed).
+ * Query: `lang` (caption language), `tone` (`info` | `mood` | `fun`).
  * Body: the small silent video (1 fps, ≤ 60 s). Returns `{ cues }` with
  * times in seconds. `x-pay` works as on /transcribe; credits are refunded
  * whenever no captions come back.
@@ -49,7 +47,6 @@ export async function POST(request: Request) {
   if (!isSceneLanguage(language) || !isSceneTone(tone)) {
     return NextResponse.json({ error: "bad_options" }, { status: 400 });
   }
-  const place = cleanPlace(query.get("place") ?? "");
 
   const charge = await chargeCredits(request, SCENE_FEATURE_ID);
   if (charge instanceof NextResponse) return charge;
@@ -60,7 +57,6 @@ export async function POST(request: Request) {
       seconds,
       language,
       tone,
-      place,
     });
     await recordUsage(request, SCENE_API_EVENT, SCENE_FEATURE_ID, {
       ...usage,

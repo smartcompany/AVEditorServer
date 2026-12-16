@@ -8,11 +8,7 @@
  * added there).
  */
 import { CAPTIONS_API_EVENT } from "@/lib/captions";
-import {
-  SCENE_API_EVENT,
-  SCENE_FEATURE_ID,
-  SCENE_PLACE_ACTION,
-} from "@/lib/scene-captions";
+import { SCENE_API_EVENT, SCENE_FEATURE_ID } from "@/lib/scene-captions";
 
 export type AiAction = { id: string; label: string };
 
@@ -20,7 +16,6 @@ export type AiAction = { id: string; label: string };
 export const AI_ACTIONS: AiAction[] = [
   { id: "auto_captions", label: "자동 자막" },
   { id: SCENE_FEATURE_ID, label: "AI 장면 자막" },
-  { id: SCENE_PLACE_ACTION, label: "AI 장소 찾기" },
 ];
 
 /** Event names that hold AI usage rows. */
