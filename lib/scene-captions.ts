@@ -1,6 +1,6 @@
 /**
- * AI scene captions: the app posts a tiny silent video (1 frame per second,
- * ≤ 512 px, ≤ 60 s) and Gemini writes on-screen captions from what it shows.
+ * AI scene captions: the app posts a tiny silent video (1 frame every 1 or 2
+ * seconds, ≤ 512 px, ≤ 3 min) and Gemini writes on-screen captions from what it shows.
  * The same call works out where it was filmed, and names the place only when
  * it is sure. Nothing is stored.
  */
@@ -11,15 +11,24 @@ export const SCENE_FEATURE_ID = "scene_captions";
 /** Server-written event with the cost of each scene call. */
 export const SCENE_API_EVENT = "scene_captions_api";
 
-export const SCENE_MAX_SECONDS = 60;
+export const SCENE_MAX_SECONDS = 180;
 /** Usually under 2 MB; Vercel itself stops at 4.5 MB. */
 export const SCENE_MAX_BYTES = 4 * 1024 * 1024;
-/** Most cost is the text written, so the number of captions is capped. */
-const MAX_CUES = 20;
+/** Most cost is the text written, so the number of captions is capped:
+ * one about every 4 s of the longest video. */
+const MAX_CUES = 45;
 
-/** Facts and place names must be right: the lite models misspelled the place
- * and got its century wrong. */
-const MODEL = "gemini-3.8-flash";
+/** A lite model: gemini-3.8-flash named places better but doubles in price
+ * on 2027-01-01. The prompt asks it to leave out what it isn't sure of. */
+const MODEL = "gemini-3.5-flash-lite";
+
+/** Seconds between frames: newer apps send one every 2 s, older ones 1 s. */
+export const SCENE_FRAME_SECONDS = [1, 2] as const;
+export type SceneFrameSeconds = (typeof SCENE_FRAME_SECONDS)[number];
+
+export function isSceneFrameSeconds(v: number): v is SceneFrameSeconds {
+  return (SCENE_FRAME_SECONDS as readonly number[]).includes(v);
+}
 
 const TONES = {
   info: "a good travel guide: specific, useful, polite (Korean: -요 endings).",
@@ -44,12 +53,13 @@ function cueTarget(seconds: number): number {
 
 function buildPrompt(opts: {
   seconds: number;
+  frameSeconds: SceneFrameSeconds;
   language: string;
   tone: SceneTone;
 }): string {
   const cjk = ["ko", "ja", "zh"].includes(opts.language);
-  return `You write on-screen captions for a short video without speech. The frames are 1 per second, ${opts.seconds.toFixed(1)} s in total.
-Write in ${LANGUAGE_NAMES[opts.language]}${opts.language === "zh" ? " (Simplified)" : ""}.
+  return `You write on-screen captions for a short video without speech. The frames are ${opts.frameSeconds === 1 ? "1 per second" : `1 every ${opts.frameSeconds} seconds`}, ${opts.seconds.toFixed(1)} s in total.
+Write in ${LANGUAGE_NAMES[opts.language]}${opts.language === "zh" ? " (Simplified)" : ""}: every caption and the place, even though the voice below gives examples for other languages.
 Voice: ${TONES[opts.tone]}
 
 First fill "place": the specific landmark or place, as country + commonly used ${LANGUAGE_NAMES[opts.language]} name, correctly spelled, only when distinctive things in the picture make you certain. Ordinary streets, rooms, trees, beaches or food are not enough: then leave it an empty string. A wrong name is much worse than no name.
@@ -64,7 +74,7 @@ How to write:
 - Fit what is on screen at that time, in order, never overlapping, none ending after ${opts.seconds.toFixed(1)}.
 - Leave out any fact you are not sure of, above all dates and centuries. Never invent what the creator did, touched, smelled, heard or felt, or events that are not shown.
 - Do not describe or comment on people's identity or looks.
-Times are seconds from the start.`;
+Times are seconds from the start. Language of every caption: ${LANGUAGE_NAMES[opts.language]}.`;
 }
 
 const CUES_SCHEMA = {
@@ -92,6 +102,7 @@ const CUES_SCHEMA = {
 export async function writeSceneCaptions(opts: {
   video: Buffer;
   seconds: number;
+  frameSeconds: SceneFrameSeconds;
   language: string;
   tone: SceneTone;
 }): Promise<{ cues: CaptionCue[]; usage: CaptionUsage }> {
@@ -104,6 +115,8 @@ export async function writeSceneCaptions(opts: {
     schema: CUES_SCHEMA,
     temperature: 0.7,
     thinkingLevel: "low",
+    // Without it Gemini reads every frame of a 2 s clip twice.
+    fps: 1 / opts.frameSeconds,
   });
   const cues = parseCues(json.cues, opts.seconds).slice(0, MAX_CUES);
   // One caption at a time on screen.
@@ -112,7 +125,7 @@ export async function writeSceneCaptions(opts: {
   }
   const shown = cues.filter((c) => c.end > c.start);
   console.log(
-    `[scene] ${usage.model} ${opts.seconds.toFixed(1)}s lang=${opts.language} tone=${opts.tone} place=${json.place ? "yes" : "no"} cues=${shown.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+    `[scene] ${usage.model} ${opts.seconds.toFixed(1)}s every=${opts.frameSeconds}s lang=${opts.language} tone=${opts.tone} place=${json.place ? "yes" : "no"} cues=${shown.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   if (shown.length === 0) throw new CaptionError("upstream_empty", 502);
   return { cues: shown, usage };

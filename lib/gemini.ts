@@ -69,6 +69,8 @@ export async function generateJson(opts: {
   temperature: number;
   /** Limits hidden reasoning (billed as output, and slow). */
   thinkingLevel?: "low";
+  /** Frames per second Gemini samples from a video (its default is 1). */
+  fps?: number;
 }): Promise<{ json: Record<string, unknown>; usage: CaptionUsage }> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new CaptionError("not_configured", 503);
@@ -82,6 +84,7 @@ export async function generateJson(opts: {
               mime_type: opts.mimeType,
               data: opts.media.toString("base64"),
             },
+            ...(opts.fps ? { video_metadata: { fps: opts.fps } } : {}),
           },
           { text: opts.prompt },
         ],

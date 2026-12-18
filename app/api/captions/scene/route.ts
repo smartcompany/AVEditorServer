@@ -12,6 +12,7 @@ import {
   SCENE_FEATURE_ID,
   SCENE_MAX_BYTES,
   SCENE_MAX_SECONDS,
+  isSceneFrameSeconds,
   isSceneLanguage,
   isSceneTone,
   writeSceneCaptions,
@@ -26,9 +27,10 @@ const ALLOWED_TYPES = new Set(["video/mp4"]);
 /**
  * POST /api/captions/scene — captions written from what the video shows.
  *
- * Headers: `x-app-key`, `x-video-seconds`, `Content-Type: video/mp4`.
+ * Headers: `x-app-key`, `x-video-seconds`, `Content-Type: video/mp4`, and
+ * `x-frame-seconds` (`1` when missing: apps before it sent 1 fps).
  * Query: `lang` (caption language), `tone` (`info` | `mood` | `fun`).
- * Body: the small silent video (1 fps, ≤ 60 s). Returns `{ cues }` with
+ * Body: the small silent video (≤ 3 min). Returns `{ cues }` with
  * times in seconds. `x-pay` works as on /transcribe; credits are refunded
  * whenever no captions come back.
  */
@@ -44,7 +46,12 @@ export async function POST(request: Request) {
   const query = new URL(request.url).searchParams;
   const language = query.get("lang");
   const tone = query.get("tone");
-  if (!isSceneLanguage(language) || !isSceneTone(tone)) {
+  const frameSeconds = Number(request.headers.get("x-frame-seconds") ?? "1");
+  if (
+    !isSceneLanguage(language) ||
+    !isSceneTone(tone) ||
+    !isSceneFrameSeconds(frameSeconds)
+  ) {
     return NextResponse.json({ error: "bad_options" }, { status: 400 });
   }
 
@@ -55,6 +62,7 @@ export async function POST(request: Request) {
     const { cues, usage } = await writeSceneCaptions({
       video: media,
       seconds,
+      frameSeconds,
       language,
       tone,
     });
