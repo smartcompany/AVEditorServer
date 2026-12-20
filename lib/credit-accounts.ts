@@ -8,6 +8,11 @@ import {
   type PlanTier,
 } from "./credits";
 import { getPlansConfig } from "./plans-config-store";
+import {
+  calendarGrantKey,
+  isCalendarGrantKey,
+  subscriptionGrantKey,
+} from "./credit-grant-period";
 
 export type CreditAccount = {
   id: string;
@@ -20,12 +25,6 @@ export type CreditAccount = {
 
 const ACCOUNT_COLS =
   "id, device_key, firebase_uid, balance, plan_tier, last_credit_grant_ym";
-
-function currentGrantYm(now = new Date()): string {
-  const y = now.getUTCFullYear();
-  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
-}
 
 async function ledger(
   accountId: string,
@@ -107,8 +106,11 @@ export async function bootstrapAccount(
 }
 
 /**
- * Once per calendar month, add the plan's monthly credit allotment.
- * Free tier is a no-op. Idempotent via last_credit_grant_ym.
+ * Once per paid billing month of the account's active store subscription,
+ * add the plan's monthly allotment (see credit-grant-period.ts): monthly
+ * plans on each renewal, annual plans every month of the year. No matching
+ * active subscription → nothing, so a paid plan_tier left over after expiry
+ * earns no credits. Free tier is a no-op.
  */
 export async function ensureMonthlyGrant(
   account: CreditAccount,
@@ -117,23 +119,79 @@ export async function ensureMonthlyGrant(
   const amount = monthlyCreditsFor(account.plan_tier, plansConfig);
   if (amount <= 0) return account;
 
-  const ym = currentGrantYm();
-  if (account.last_credit_grant_ym === ym) return account;
+  const { listSubscriptionsForOwner, isSubscriptionActive } = await import(
+    "@/lib/subscriptions"
+  );
+  const rows = await listSubscriptionsForOwner({
+    firebaseUid: account.firebase_uid,
+    deviceKey: account.device_key,
+  });
+  const subscription = rows.find(
+    (row) =>
+      row.tier === account.plan_tier &&
+      isSubscriptionActive(row.status, row.expires_at),
+  );
+  if (!subscription) return account;
 
+  const key = subscriptionGrantKey(subscription.id, subscription.expires_at);
+  const previous = account.last_credit_grant_ym;
+  if (previous === key) return account;
+  // Switching from calendar-month keys: this month was already paid out.
+  const paidThisMonth =
+    isCalendarGrantKey(previous) && previous === calendarGrantKey();
+  return applyGrant(account, paidThisMonth ? 0 : amount, key);
+}
+
+/**
+ * Dashboard plan overrides have no store subscription (and so no billing
+ * cycle): they keep the calendar-month allotment.
+ */
+export async function ensureCalendarMonthGrant(
+  account: CreditAccount,
+): Promise<CreditAccount> {
+  const plansConfig = await getPlansConfig();
+  const amount = monthlyCreditsFor(account.plan_tier, plansConfig);
+  if (amount <= 0) return account;
+  const key = calendarGrantKey();
+  if (account.last_credit_grant_ym === key) return account;
+  return applyGrant(account, amount, key);
+}
+
+/**
+ * Adds [amount] and stores [key] only if the stored key is still the one
+ * read, so two requests at once can't both pay the same month.
+ */
+async function applyGrant(
+  account: CreditAccount,
+  amount: number,
+  key: string,
+): Promise<CreditAccount> {
   const sb = getSupabaseAdmin();
-  const next = account.balance + amount;
-  const { data, error } = await sb
+  let query = sb
     .from("aveditor_credit_accounts")
     .update({
-      balance: next,
-      last_credit_grant_ym: ym,
+      balance: account.balance + amount,
+      last_credit_grant_ym: key,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", account.id)
-    .select(ACCOUNT_COLS)
-    .single();
+    .eq("id", account.id);
+  query =
+    account.last_credit_grant_ym == null
+      ? query.is("last_credit_grant_ym", null)
+      : query.eq("last_credit_grant_ym", account.last_credit_grant_ym);
+  const { data, error } = await query.select(ACCOUNT_COLS).maybeSingle();
   if (error) throw error;
-  await ledger(account.id, amount, "monthly_grant", ym);
+  if (!data) {
+    // Another request granted first: return the row as it is now.
+    const { data: current, error: readError } = await sb
+      .from("aveditor_credit_accounts")
+      .select(ACCOUNT_COLS)
+      .eq("id", account.id)
+      .single();
+    if (readError) throw readError;
+    return current as CreditAccount;
+  }
+  if (amount > 0) await ledger(account.id, amount, "monthly_grant", key);
   return data as CreditAccount;
 }
 

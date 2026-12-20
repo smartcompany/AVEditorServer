@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from "@/lib/supabase";
 import {
   bootstrapAccount,
+  ensureCalendarMonthGrant,
   ensureMonthlyGrant,
   findAccountByDevice,
   findAccountByUid,
@@ -423,5 +424,5 @@ export async function overridePlanTierForUid(
     if (error) throw error;
     account = data as CreditAccount;
   }
-  return ensureMonthlyGrant(account);
+  return ensureCalendarMonthGrant(account);
 }
