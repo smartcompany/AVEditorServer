@@ -248,7 +248,7 @@ export default function PushTab() {
         onChange={(e) =>
           setBodies((prev) => ({ ...prev, [locale]: e.target.value }))
         }
-        placeholder="예: 지금 EasyClip에서 새 스타일을 확인해 보세요."
+        placeholder="예: 지금 EasyCut에서 새 스타일을 확인해 보세요."
       />
 
       <div style={{ ...ui.actions, marginTop: 12 }}>

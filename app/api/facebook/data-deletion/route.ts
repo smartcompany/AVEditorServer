@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid signed_request" }, { status: 400 });
   }
 
-  // EasyClip does not store Facebook account data on the server (share uses
+  // EasyCut does not store Facebook account data on the server (share uses
   // the on-device Facebook SDK). Acknowledge the request and point at the
   // status page Facebook expects.
   const confirmationCode = deletionConfirmationCode(payload.user_id);

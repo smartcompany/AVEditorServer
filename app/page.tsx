@@ -6,7 +6,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: `${SITE.appName} — Easy Shorts editor with auto captions`,
   description:
-    "EasyClip is a mobile video editor for Shorts: trim clips, add auto captions, text, transitions and music, then upload to YouTube or share to TikTok and Instagram.",
+    "EasyCut is a mobile video editor for Shorts: trim clips, add auto captions, text, transitions and music, then upload to YouTube or share to TikTok and Instagram.",
 };
 
 /** App homepage (also the homepage URL for Google OAuth verification). */
@@ -27,10 +27,10 @@ export default function HomePage() {
           src="/easyclip-oauth-logo-120.png"
           width={72}
           height={72}
-          alt="EasyClip"
+          alt="EasyCut"
           style={{ borderRadius: 16, flexShrink: 0 }}
         />
-        <h1 style={{ ...s.h1, margin: 0 }}>EasyClip</h1>
+        <h1 style={{ ...s.h1, margin: 0 }}>EasyCut</h1>
       </div>
       <p style={{ ...s.body, fontSize: 18, fontWeight: 600, marginTop: 0 }}>
         Edit Shorts with auto captions and upload to YouTube — in one app

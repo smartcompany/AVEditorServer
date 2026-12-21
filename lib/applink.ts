@@ -1,7 +1,7 @@
-export const APP_DISPLAY_NAME = "EasyClip";
+export const APP_DISPLAY_NAME = "EasyCut";
 
 /**
- * Numeric App Store id (EasyClip, apps.apple.com/app/id6834324336). Empty
+ * Numeric App Store id (EasyCut, apps.apple.com/app/id6834324336). Empty
  * would send iOS visitors to `/applink/social` (Google Play button only).
  */
 export const IOS_APP_STORE_ID = "6834324336";

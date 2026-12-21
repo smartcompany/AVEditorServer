@@ -1,4 +1,4 @@
--- EasyClip credits + lightweight users.
+-- EasyCut credits + lightweight users.
 -- Run once in Supabase → SQL Editor. Safe to re-run.
 -- All tables MUST be prefixed with aveditor_.
 

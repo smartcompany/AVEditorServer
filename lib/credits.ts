@@ -1,4 +1,4 @@
-/** EasyClip credit economy helpers. Plan allotments live in plans-config. */
+/** EasyCut credit economy helpers. Plan allotments live in plans-config. */
 
 import {
   defaultFeatureCosts,

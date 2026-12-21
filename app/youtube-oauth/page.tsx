@@ -17,21 +17,21 @@ const code = {
 
 /**
  * Public checklist for the “unverified app” Google OAuth warning when
- * uploading Shorts. Linked from the EasyClip YouTube upload screen.
+ * uploading Shorts. Linked from the EasyCut YouTube upload screen.
  */
 export default function YouTubeOAuthPage() {
   return (
     <SiteShell>
       <h1 style={s.h1}>YouTube sign-in · “unverified app”</h1>
       <p style={s.muted}>
-        Google OAuth consent screen · EasyClip · {SITE.policyDate}
+        Google OAuth consent screen · EasyCut · {SITE.policyDate}
       </p>
 
       <Section title="If you see the warning">
         <ol>
           <li>
             On the warning screen, tap <strong>Advanced</strong> →{" "}
-            <strong>Go to EasyClip</strong>.
+            <strong>Go to EasyCut</strong>.
           </li>
           <li>
             If that still fails, the developer must add your Google account under{" "}
@@ -78,7 +78,7 @@ export default function YouTubeOAuthPage() {
             <a href={SITE.origin} style={link}>
               {SITE.origin}
             </a>
-            ) must show the app name EasyClip and the same logo. Re-verify after
+            ) must show the app name EasyCut and the same logo. Re-verify after
             deploy.
           </li>
           <li>
@@ -92,7 +92,7 @@ export default function YouTubeOAuthPage() {
 
       <Section title="For reviewers">
         <p>
-          EasyClip uploads an on-device export to the signed-in user&apos;s YouTube
+          EasyCut uploads an on-device export to the signed-in user&apos;s YouTube
           channel via <code style={code}>youtube.upload</code> only. Tokens stay
           on device. Privacy:{" "}
           <a href={`${SITE.origin}/privacy`} style={link}>

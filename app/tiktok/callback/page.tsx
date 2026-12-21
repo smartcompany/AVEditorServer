@@ -6,7 +6,7 @@
  * user once chose "open in Safari"), this page forwards TikTok's result to the
  * app through its custom scheme so the share result is not lost.
  */
-export const metadata = { title: "EasyClip", robots: { index: false } };
+export const metadata = { title: "EasyCut", robots: { index: false } };
 
 /** Must match CFBundleURLSchemes in ios/Runner/Info.plist. */
 const APP_SCHEME = "easyclipshare://tiktok/callback";
@@ -30,7 +30,7 @@ export default function TikTokCallbackPage() {
         lineHeight: 1.5,
       }}
     >
-      <h1 style={{ fontSize: 20, margin: "0 0 8px" }}>EasyClip</h1>
+      <h1 style={{ fontSize: 20, margin: "0 0 8px" }}>EasyCut</h1>
       <p style={{ margin: "0 0 24px", color: "#555" }}>
         Returning to the app…
       </p>
@@ -47,7 +47,7 @@ export default function TikTokCallbackPage() {
           textDecoration: "none",
         }}
       >
-        Open EasyClip
+        Open EasyCut
       </a>
       <script dangerouslySetInnerHTML={{ __html: bounceScript }} />
     </main>

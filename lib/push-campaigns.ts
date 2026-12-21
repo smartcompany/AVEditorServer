@@ -175,7 +175,7 @@ export async function dispatchCampaign(campaignId: string): Promise<{
       const res = await messaging.sendEachForMulticast({
         tokens: chunk.map((t) => t.token),
         notification: {
-          title: title || "EasyClip",
+          title: title || "EasyCut",
           body: body || undefined,
         },
         data: {

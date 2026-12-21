@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "EasyClip",
-  description: "EasyClip — Edit Shorts and upload to YouTube",
+  title: "EasyCut",
+  description: "EasyCut — Edit Shorts and upload to YouTube",
 };
 
 export default function RootLayout({

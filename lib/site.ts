@@ -1,6 +1,6 @@
 /** Public site info used by the landing, privacy and terms pages. */
 export const SITE = {
-  appName: "EasyClip",
+  appName: "EasyCut",
   /** Shown as the contact on the policy pages and in Google OAuth review. */
   supportEmail: "gunnylove@gmail.com",
   /** Last update of the privacy policy / terms (YYYY-MM-DD). */

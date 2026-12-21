@@ -1,4 +1,4 @@
--- EasyClip native store subscriptions (Apple / Google).
+-- EasyCut native store subscriptions (Apple / Google).
 -- Run once in Supabase → SQL Editor. Safe to re-run.
 -- All tables MUST be prefixed with aveditor_.
 --
