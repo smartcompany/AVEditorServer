@@ -58,6 +58,8 @@ export async function fetchEvents(opts: {
   since: string;
   platform?: string | null;
   limit?: number;
+  /** Only these event names. */
+  events?: readonly string[];
 }): Promise<{ rows: EventRow[]; truncated: boolean }> {
   const db = getSupabaseAdmin();
   const limit = Math.min(opts.limit ?? MAX_ROWS, MAX_ROWS);
@@ -71,6 +73,7 @@ export async function fetchEvents(opts: {
       .order("id", { ascending: true })
       .range(from, Math.min(from + PAGE, limit) - 1);
     if (opts.platform) q = q.eq("platform", opts.platform);
+    if (opts.events?.length) q = q.in("event", [...opts.events]);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
     rows.push(...((data ?? []) as EventRow[]));
@@ -149,6 +152,8 @@ type InstallTrack = {
 };
 
 const DAY = 86_400_000;
+/** Days after install on the retention curve and cohort grid (Firebase-like). */
+export const CURVE_DAYS = 14;
 const dayIndex = (ms: number) => Math.floor(ms / DAY);
 
 function str(v: unknown): string | null {
@@ -352,6 +357,18 @@ export function buildRetention(
     ios: retentionFor(cohort.filter((t) => t.platform === "ios")),
     android: retentionFor(cohort.filter((t) => t.platform === "android")),
   };
+  // Firebase-style curve: day 0…CURVE_DAYS, each over installs old enough.
+  const curveFor = (group: InstallTrack[]) =>
+    Array.from({ length: CURVE_DAYS + 1 }, (_, n) => {
+      const eligible = group.filter((t) => dayIndex(t.firstAt) + n <= today);
+      const returned = eligible.filter((t) => t.activeDays.has(dayIndex(t.firstAt) + n));
+      return { day: n, eligible: eligible.length, returned: returned.length };
+    });
+  const curve = {
+    all: curveFor(cohort),
+    ios: curveFor(cohort.filter((t) => t.platform === "ios")),
+    android: curveFor(cohort.filter((t) => t.platform === "android")),
+  };
   const byDay = new Map<number, InstallTrack[]>();
   for (const t of cohort) {
     const d = dayIndex(t.firstAt);
@@ -368,6 +385,10 @@ export function buildRetention(
           `d${n}`,
           d + n <= today ? group.filter((t) => t.activeDays.has(d + n)).length : null,
         ]),
+      ),
+      // Returned on day 0…CURVE_DAYS after install; null = not reached yet.
+      days: Array.from({ length: CURVE_DAYS + 1 }, (_, n) =>
+        d + n <= today ? group.filter((t) => t.activeDays.has(d + n)).length : null,
       ),
     }));
 
@@ -493,6 +514,7 @@ export function buildRetention(
     bySource,
     retention,
     cohorts,
+    curve,
     churn: {
       days: opts.churnDays ?? 3,
       churned: churned.length,

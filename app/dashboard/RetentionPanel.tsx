@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CohortHeatmap, RetentionCurve, type CurvePoint } from "./RetentionCharts";
 import { ui } from "./ui";
 
 type Count = { key: string; count: number };
@@ -26,7 +27,15 @@ type Report = {
     returned: number;
   }[];
   retention: Record<"all" | "ios" | "android", Record<"d1" | "d3" | "d7", Ret>>;
-  cohorts: { day: string; installs: number; d1: number | null; d3: number | null; d7: number | null }[];
+  cohorts: {
+    day: string;
+    installs: number;
+    d1: number | null;
+    d3: number | null;
+    d7: number | null;
+    days?: (number | null)[];
+  }[];
+  curve?: Record<"all" | "ios" | "android", CurvePoint[]>;
   churn: {
     days: number;
     churned: number;
@@ -242,6 +251,16 @@ export default function RetentionPanel({ days, from }: { days: number; from: str
             )}
           </div>
 
+          {data.curve ? (
+            <div style={ui.panel}>
+              <h3 style={{ ...ui.h3, marginTop: 0 }}>유지율 (설치 후 N일째 다시 실행한 비율)</h3>
+              <RetentionCurve curve={data.curve} />
+              <p style={ui.muted}>
+                각 날짜는 그날을 맞은 설치만으로 계산해요. 최근 설치가 적은 뒷날은 숫자가 크게 흔들릴 수 있어요.
+              </p>
+            </div>
+          ) : null}
+
           <div style={ui.panel}>
             <h3 style={{ ...ui.h3, marginTop: 0 }}>재방문 (N일째 다시 실행)</h3>
             <table style={ui.table}>
@@ -268,31 +287,8 @@ export default function RetentionPanel({ days, from }: { days: number; from: str
               세션: 기기당 중간값 {data.sessions.medianPerInstall}회 · 한 번 사용 시간 중간값{" "}
               {Math.round(data.sessions.medianLengthS)}초 ({data.sessions.measured}세션 측정)
             </p>
-            {data.cohorts.length > 0 ? (
-              <table style={{ ...ui.table, marginTop: 8 }}>
-                <thead>
-                  <tr>
-                    <th style={ui.th}>설치일 (UTC)</th>
-                    <th style={{ ...ui.th, textAlign: "right" }}>설치</th>
-                    <th style={{ ...ui.th, textAlign: "right" }}>1일째</th>
-                    <th style={{ ...ui.th, textAlign: "right" }}>3일째</th>
-                    <th style={{ ...ui.th, textAlign: "right" }}>7일째</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.cohorts.map((c) => (
-                    <tr key={c.day}>
-                      <td style={ui.td}>{c.day}</td>
-                      <td style={{ ...ui.td, textAlign: "right" }}>{c.installs}</td>
-                      {([c.d1, c.d3, c.d7] as (number | null)[]).map((v, i) => (
-                        <td key={i} style={{ ...ui.td, textAlign: "right" }}>
-                          {v == null ? "–" : `${v} (${pct(v, c.installs)})`}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {data.cohorts.some((c) => c.days) ? (
+              <CohortHeatmap cohorts={data.cohorts} />
             ) : null}
           </div>
 

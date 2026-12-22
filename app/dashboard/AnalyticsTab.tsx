@@ -6,7 +6,27 @@ import { ui } from "./ui";
 
 type TotalRow = { event: string; events: number; installs: number };
 type DailyRow = { day: string; event: string; events: number; installs: number };
-type TopRow = { item_id: string; premium: boolean; events: number; installs: number };
+type UsageRow = {
+  id: string;
+  premium: boolean;
+  taps: number;
+  tappers: number;
+  exports: number;
+  exporters: number;
+};
+type Usage = {
+  transitions: UsageRow[];
+  text: UsageRow[];
+  ratio: UsageRow[];
+  speed: UsageRow[];
+  music: UsageRow[];
+  exportsWithLists: number;
+  exportsTotal: number;
+  withStickers: number;
+  withText: number;
+  truncated: boolean;
+  error: string | null;
+};
 type Funnel = { event: string; label: string }[];
 export type CaptionBucket = {
   calls: number;
@@ -39,8 +59,7 @@ type AnalyticsData = {
   funnel: Funnel;
   totals: TotalRow[];
   daily: DailyRow[];
-  topTransitions: TopRow[];
-  topText: TopRow[];
+  usage?: Usage;
   /** New installs by source (`app_store`, `play`, `testflight`, …). */
   installSources?: Record<string, number>;
 };
@@ -380,10 +399,7 @@ export default function AnalyticsTab({ mode }: Props) {
         </p>
       </div>
 
-      <div style={{ ...ui.split, gridTemplateColumns: "1fr 1fr", marginTop: 16 }}>
-        <TopTable title="많이 쓴 전환 효과" rows={data.topTransitions} />
-        <TopTable title="많이 쓴 텍스트 효과·템플릿" rows={data.topText} />
-      </div>
+      {data.usage ? <UsagePanels usage={data.usage} /> : null}
 
       <div style={{ ...ui.panel, marginTop: 16 }}>
         <h3 style={{ ...ui.h3, marginTop: 0 }}>일별 (기기 수)</h3>
@@ -457,7 +473,59 @@ function DailyTable({
   );
 }
 
-function TopTable({ title, rows }: { title: string; rows: TopRow[] }) {
+const RATIO_LABELS: Record<string, string> = {
+  original: "원본",
+  vertical: "9:16 세로",
+  portrait: "4:5",
+  square: "1:1",
+  wide: "16:9 가로",
+};
+
+/** Looks people tried vs. kept in exported videos — counted by devices. */
+function UsagePanels({ usage }: { usage: Usage }) {
+  const kept = usage.exportsWithLists;
+  return (
+    <>
+      <div style={{ ...ui.panel, marginTop: 16 }}>
+        <h3 style={{ ...ui.h3, marginTop: 0 }}>기능 사용 (눌러 본 것 vs 영상에 넣은 것)</h3>
+        <p style={ui.muted}>
+          &quot;눌러 봄&quot;은 패널에서 누른 기기 수(누른 횟수), &quot;영상에 넣음&quot;은 내보낸 영상에 실제로
+          들어간 영상 수(기기 수)예요. 한 사람이 여러 번 눌러도 순위가 흔들리지 않게 기기 수로 줄을 세워요.
+        </p>
+        <p style={ui.muted}>
+          영상에 넣은 기록은 앱 1.0.14부터 남아요: 내보내기 {usage.exportsTotal}건 중 {kept}건
+          {kept > 0
+            ? ` · 글자 들어간 영상 ${usage.withText}건 (${Math.round((usage.withText / kept) * 100)}%) · 스티커 ${usage.withStickers}건`
+            : ""}
+          {usage.truncated ? " · 기간이 길어 일부만 집계됐어요" : ""}
+          {usage.error ? ` · 집계 실패: ${usage.error}` : ""}
+        </p>
+      </div>
+      <div style={{ ...ui.split, gridTemplateColumns: "1fr 1fr", marginTop: 16 }}>
+        <UsageTable title="전환 효과" rows={usage.transitions} />
+        <UsageTable title="텍스트 효과·템플릿" rows={usage.text} />
+      </div>
+      <div style={{ ...ui.split, gridTemplateColumns: "1fr 1fr 1fr", marginTop: 16 }}>
+        <UsageTable title="화면 비율" rows={usage.ratio} labels={RATIO_LABELS} />
+        <UsageTable title="배속" rows={usage.speed} />
+        <UsageTable title="음악" rows={usage.music} note="local = 내 파일 (곡 이름은 남기지 않아요)" />
+      </div>
+    </>
+  );
+}
+
+function UsageTable({
+  title,
+  rows,
+  labels,
+  note,
+}: {
+  title: string;
+  rows: UsageRow[];
+  labels?: Record<string, string>;
+  note?: string;
+}) {
+  const right = { ...ui.td, textAlign: "right" as const };
   return (
     <div style={ui.panel}>
       <h3 style={{ ...ui.h3, marginTop: 0 }}>{title}</h3>
@@ -468,24 +536,33 @@ function TopTable({ title, rows }: { title: string; rows: TopRow[] }) {
           <thead>
             <tr>
               <th style={ui.th}>id</th>
-              <th style={ui.th}>적용</th>
-              <th style={ui.th}>기기</th>
+              <th style={{ ...ui.th, textAlign: "right" }}>눌러 봄</th>
+              <th style={{ ...ui.th, textAlign: "right" }}>영상에 넣음</th>
+              <th style={{ ...ui.th, textAlign: "right" }}>넣은 비율</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={`${row.item_id}-${row.premium}`}>
+              <tr key={row.id}>
                 <td style={ui.td}>
-                  {row.item_id}
+                  {labels?.[row.id] ?? row.id}
                   {row.premium ? <span style={ui.proBadge}>PRO</span> : null}
                 </td>
-                <td style={ui.td}>{row.events}</td>
-                <td style={ui.td}>{row.installs}</td>
+                <td style={right}>
+                  {row.tappers}대 <span style={ui.muted}>({row.taps}회)</span>
+                </td>
+                <td style={right}>
+                  {row.exports}개 <span style={ui.muted}>({row.exporters}대)</span>
+                </td>
+                <td style={right}>
+                  {row.tappers > 0 ? `${Math.round((row.exporters / row.tappers) * 100)}%` : "–"}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {note ? <p style={ui.muted}>{note}</p> : null}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { EVENTS_TABLE, FUNNEL_STEPS } from "@/lib/analytics";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { resolveBaseline, windowStart } from "@/lib/retention";
+import { FEATURE_USAGE_EVENTS, buildFeatureUsage } from "@/lib/feature-usage";
+import { fetchEvents, resolveBaseline, windowStart } from "@/lib/retention";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -8,7 +9,6 @@ export const dynamic = "force-dynamic";
 
 type TotalRow = { event: string; events: number; installs: number };
 type DailyRow = { day: string; event: string; events: number; installs: number };
-type TopRow = { item_id: string; premium: boolean; events: number; installs: number };
 
 /**
  * GET /api/analytics?days=30&platform=ios — dashboard aggregates.
@@ -37,15 +37,19 @@ export async function GET(request: Request) {
     .gte("created_at", since)
     .limit(50000);
   if (platform) firstOpens = firstOpens.eq("platform", platform);
-  const [totals, daily, topTransitions, topText, sources] = await Promise.all([
+  const [totals, daily, sources, usageRows] = await Promise.all([
     db.rpc("aveditor_event_totals", { p_since: since, p_platform: platform }),
     db.rpc("aveditor_event_daily", { p_since: since, p_platform: platform }),
-    db.rpc("aveditor_top_items", { p_since: since, p_event: "transition_applied", p_limit: 15 }),
-    db.rpc("aveditor_top_items", { p_since: since, p_event: "text_style_applied", p_limit: 15 }),
     firstOpens,
+    // Tried in a panel vs. kept in exported videos (people, not taps).
+    fetchEvents({ since, platform, events: FEATURE_USAGE_EVENTS }).catch((e: unknown) => ({
+      rows: [],
+      truncated: false,
+      error: String(e),
+    })),
   ]);
 
-  const failed = [totals, daily, topTransitions, topText, sources].find((r) => r.error);
+  const failed = [totals, daily, sources].find((r) => r.error);
   if (failed?.error) {
     const missing = /function|relation|does not exist|schema cache/i.test(failed.error.message);
     return Response.json(
@@ -66,8 +70,11 @@ export async function GET(request: Request) {
       funnel: FUNNEL_STEPS,
       totals: (totals.data ?? []) as TotalRow[],
       daily: (daily.data ?? []) as DailyRow[],
-      topTransitions: (topTransitions.data ?? []) as TopRow[],
-      topText: (topText.data ?? []) as TopRow[],
+      usage: {
+        ...buildFeatureUsage(usageRows.rows),
+        truncated: usageRows.truncated,
+        error: "error" in usageRows ? usageRows.error : null,
+      },
       installSources: countInstallSources(
         (sources.data ?? []) as { install_id: string; props: Record<string, unknown> | null }[],
       ),
