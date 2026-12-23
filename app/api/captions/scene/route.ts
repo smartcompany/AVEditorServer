@@ -15,6 +15,7 @@ import {
   isSceneFrameSeconds,
   isSceneLanguage,
   isSceneTone,
+  readSceneFocus,
   writeSceneCaptions,
 } from "@/lib/scene-captions";
 
@@ -29,7 +30,8 @@ const ALLOWED_TYPES = new Set(["video/mp4"]);
  *
  * Headers: `x-app-key`, `x-video-seconds`, `Content-Type: video/mp4`, and
  * `x-frame-seconds` (`1` when missing: apps before it sent 1 fps).
- * Query: `lang` (caption language), `tone` (`info` | `mood` | `fun`).
+ * Query: `lang` (caption language), `tone` (`info` | `mood` | `fun`), and
+ * optional `focus` (the creator's request, e.g. "focus on the food").
  * Body: the small silent video (≤ 3 min). Returns `{ cues }` with
  * times in seconds. `x-pay` works as on /transcribe; credits are refunded
  * whenever no captions come back.
@@ -46,6 +48,7 @@ export async function POST(request: Request) {
   const query = new URL(request.url).searchParams;
   const language = query.get("lang");
   const tone = query.get("tone");
+  const focus = readSceneFocus(query.get("focus"));
   const frameSeconds = Number(request.headers.get("x-frame-seconds") ?? "1");
   if (
     !isSceneLanguage(language) ||
@@ -65,6 +68,7 @@ export async function POST(request: Request) {
       frameSeconds,
       language,
       tone,
+      focus,
     });
     await recordUsage(request, SCENE_API_EVENT, SCENE_FEATURE_ID, {
       ...usage,
