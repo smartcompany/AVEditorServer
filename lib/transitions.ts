@@ -1,4 +1,9 @@
 import { corsHeaders } from "@/lib/music";
+import {
+  MORE_FEATURED_TRANSITION_IDS,
+  MORE_PLUS_TRANSITION_IDS,
+  MORE_TRANSITIONS,
+} from "./more-transitions";
 
 export type TransitionRenderer =
   | "cut"
@@ -2162,6 +2167,7 @@ export const PLUS_TRANSITION_IDS = new Set<string>([
   "stamp",
   "squeezeh",
   "squeezev",
+  ...MORE_PLUS_TRANSITION_IDS,
 ]);
 
 export const PRO_TRANSITION_IDS = new Set<string>([]);
@@ -2172,7 +2178,21 @@ export const PREMIUM_TRANSITION_IDS = new Set<string>([
   ...PRO_TRANSITION_IDS,
 ]);
 
-for (const item of BASIC) {
+/**
+ * Panel order: Cross Dissolve, then the featured new ones, then the original
+ * list, then the remaining new ones.
+ */
+const featuredMore = MORE_FEATURED_TRANSITION_IDS.map(
+  (id) => MORE_TRANSITIONS.find((item) => item.id === id)!,
+);
+const ALL: TransitionItemDto[] = [
+  BASIC[0],
+  ...featuredMore,
+  ...BASIC.slice(1),
+  ...MORE_TRANSITIONS.filter((item) => !featuredMore.includes(item)),
+];
+
+for (const item of ALL) {
   const accessTier = PRO_TRANSITION_IDS.has(item.id)
     ? "pro"
     : PLUS_TRANSITION_IDS.has(item.id)
@@ -2187,7 +2207,8 @@ for (const item of BASIC) {
 // items) so production serves all 50 seed transitions. The next dashboard
 // save stores version ≥ seed + 1 and wins again.
 // 47: lighter Plus list (2026-12-23).
-export const TRANSITION_CATALOG_SEED_VERSION = 47;
+// 48: + 50 layer transitions (more-transitions.ts).
+export const TRANSITION_CATALOG_SEED_VERSION = 48;
 
 export const TRANSITION_CATALOG: TransitionCatalogDto = {
   version: TRANSITION_CATALOG_SEED_VERSION,
@@ -2197,10 +2218,10 @@ export const TRANSITION_CATALOG: TransitionCatalogDto = {
       id: "basic",
       title: CATEGORY_BASIC_TITLES.en,
       titles: CATEGORY_BASIC_TITLES,
-      items: BASIC,
+      items: ALL,
     },
   ],
-  items: BASIC,
+  items: ALL,
 };
 
 export function buildTransitionCatalog(): TransitionCatalogDto {
