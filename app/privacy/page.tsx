@@ -12,13 +12,15 @@ export default function PrivacyPage() {
   const contact = SITE.supportEmail || "(contact email)";
   return (
     <SiteShell>
-      <h1 style={s.h1}>Privacy Policy</h1>
+      <h1 style={s.h1}>{SITE.appName} Privacy Policy</h1>
       <p style={s.muted}>Effective {SITE.policyDate}</p>
 
       <Section title="1. Overview">
         <p>
-          {SITE.appName} (&ldquo;the app&rdquo;) handles personal data as little as
-          possible. Videos and projects you edit stay on your device and are not
+          This Privacy Policy explains how {SITE.appName}
+          {" "}(&ldquo;{SITE.appName}&rdquo; or &ldquo;the app&rdquo;), a video editing app for
+          iPhone, Android and Mac, handles your data. {SITE.appName} handles
+          personal data as little as possible. Videos and projects you edit stay on your device and are not
           uploaded to our servers unless you choose a share or upload feature.
         </p>
       </Section>
@@ -145,7 +147,7 @@ export default function PrivacyPage() {
 
       <Section title="5. TikTok">
         <p>
-          When you choose to post to TikTok, the app connects to TikTok through
+          When you choose to post to TikTok from {SITE.appName}, the app connects to TikTok through
           TikTok&apos;s login and sharing APIs so you can publish a video you
           selected. TikTok account credentials and upload handling follow
           TikTok&apos;s terms and privacy policy. We may store tokens or account
@@ -301,7 +303,7 @@ export default function PrivacyPage() {
 
       <Section title="16. Changes and contact">
         <p>
-          If this policy changes, we will post the update on this page and revise
+          If this {SITE.appName} Privacy Policy changes, we will post the update on this page and revise
           the effective date. Contact: {contact}
         </p>
       </Section>
