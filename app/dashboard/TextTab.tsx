@@ -31,6 +31,8 @@ import {
   compositionSampleText,
   type TextEntranceAnimationId,
 } from "@/lib/catalog";
+import { TEXT_FX_ENGINE } from "@/lib/text-fx";
+import { FxTextPreview } from "./FxTextPreview";
 import { SortableList, reorderById } from "./SortableList";
 import { ui } from "./ui";
 
@@ -429,6 +431,24 @@ function entranceFrame(
   }
 }
 
+/** Relative luminance of a #rrggbb or rgba() colour (Flutter computeLuminance). */
+function cssLuminance(color: string): number {
+  let rgb: number[] = [255, 255, 255];
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  const fn = /^rgba?\(([^)]+)\)$/i.exec(color);
+  if (hex) {
+    const v = parseInt(hex[1], 16);
+    rgb = [(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff];
+  } else if (fn) {
+    rgb = fn[1].split(",").slice(0, 3).map((x) => Number(x.trim()));
+  }
+  const lin = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
 /** ARGB int (0xAARRGGBB) → CSS rgba(). */
 function argb(value: number | undefined, fallback: string, opacity = 1): string {
   if (value == null) return fallback;
@@ -454,6 +474,11 @@ function previewCss(style: TextStyleTemplate, accent: string, fontPx: number) {
     lineHeight: 1.15,
     color: style.fillUseAccent ? accent : argb(style.fillColor, "#ffffff"),
   };
+  if (style.fillContrastOnAccent) {
+    // App: the pack colour becomes the text accent; the fill contrasts it.
+    const base = style.fillUseAccent || style.fillColor == null ? accent : argb(style.fillColor, accent);
+    text.color = cssLuminance(base) > 0.55 ? "#000000" : "#ffffff";
+  }
   if (style.fillGradient?.colors?.length) {
     text.backgroundImage = `linear-gradient(90deg, ${style.fillGradient.colors
       .map((c) => argb(c, "#fff"))
@@ -739,6 +764,11 @@ export default function TextTab({ initialCatalog, view }: Props) {
     setPlayProgress(0);
     setPlaying(true);
   };
+  // Text FX preview runs its own loop; bump to restart it on selection.
+  const [fxPlayKey, setFxPlayKey] = useState(0);
+  useEffect(() => {
+    setFxPlayKey((k) => k + 1);
+  }, [selected?.id]);
 
   const [styleDraft, setStyleDraft] = useState("");
   const [styleError, setStyleError] = useState<string | null>(null);
@@ -866,7 +896,10 @@ export default function TextTab({ initialCatalog, view }: Props) {
   };
 
   const reload = async () => {
-    const res = await fetch("/api/text-packs/catalog", { cache: "no-store" });
+    // fx= keeps Text FX templates in the reload (old apps get them filtered).
+    const res = await fetch(`/api/text-packs/catalog?fx=${TEXT_FX_ENGINE}`, {
+      cache: "no-store",
+    });
     setCatalog((await res.json()) as TextTemplatePackCatalog);
     setDirty(false);
     setStatus("다시 불러옴");
@@ -954,7 +987,24 @@ export default function TextTab({ initialCatalog, view }: Props) {
 
         {selected && preview ? (
           <section style={ui.panel}>
-            {selected.composition?.slots?.length ? (
+            {selected.fx ? (
+              <FxTextPreview
+                fx={selected.fx}
+                text={
+                  selected.sampleText?.trim() || DEFAULT_TEMPLATE_SAMPLE_TEXT
+                }
+                fontPx={34}
+                accent={
+                  selected.style.fillUseAccent || selected.style.fillColor == null
+                    ? accent
+                    : argb(selected.style.fillColor, accent)
+                }
+                textCss={preview.text}
+                boxCss={preview.box}
+                stageStyle={{ ...styles.previewStage, height: 260 }}
+                playKey={fxPlayKey}
+              />
+            ) : selected.composition?.slots?.length ? (
               <CompositionPreview
                 item={selected}
                 accent={accent}
@@ -967,7 +1017,7 @@ export default function TextTab({ initialCatalog, view }: Props) {
                 progress={view === "templates" ? playProgress : 1}
               />
             )}
-            {view === "templates" && (
+            {view === "templates" && !selected.fx && (
               <div style={styles.transport}>
                 <button type="button" onClick={play} style={ui.btnPrimary}>
                   {playing ? "재생 중…" : "▶ 재생"}

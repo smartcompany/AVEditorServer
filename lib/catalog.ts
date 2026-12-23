@@ -12,9 +12,11 @@ export {
   splitTextToSlots,
 } from "./text-composition";
 export type { TextCompEntry } from "./text-composition";
+import type { TextFx } from "./text-fx";
 import type { TextComposition } from "./text-composition";
 import { compositionSampleText } from "./text-composition";
 import { CAPCUT_TEXT_TEMPLATES } from "./capcut-text-templates";
+import { FX_PLUS_ITEM_IDS, FX_TEXT_TEMPLATES } from "./fx-text-templates";
 
 export type TextStyleStroke = {
   widthFactor: number;
@@ -303,6 +305,11 @@ export type TextTemplatePackItem = {
    * When set, app/dashboard paint composition instead of a single styled string.
    */
   composition?: TextComposition;
+  /**
+   * Text FX (engine v1+): intro / hold / outro keyframes, particles and
+   * image layers. Served only to clients that request `fx=<engine>`.
+   */
+  fx?: TextFx;
 };
 
 export type TextTemplatePackCategory = {
@@ -313,6 +320,8 @@ export type TextTemplatePackCategory = {
 
 export type TextTemplatePackCatalog = {
   version: number;
+  /** Text FX engine the response was filtered for (0 = no FX items). */
+  fxEngine?: number;
   /** Absolute base URL Flutter should resolve relative lottieUrl against. */
   baseUrl: string;
   categories: TextTemplatePackCategory[];
@@ -821,6 +830,8 @@ export const PLUS_PACK_ITEM_IDS = new Set<string>([
   "tpl_be_in_a_book",
   "tpl_product_launch",
   "tpl_yearly_timeline",
+  // Text FX (engine v1) showpieces
+  ...FX_PLUS_ITEM_IDS,
 ]);
 
 export const PRO_PACK_ITEM_IDS = new Set<string>([]);
@@ -959,6 +970,8 @@ export const PACK_CATEGORIES: TextTemplatePackCategory[] = [
         },
       },
       ...MORE_TEMPLATES,
+      // Text FX (engine v1) — only apps that send fx=1 receive these.
+      ...FX_TEXT_TEMPLATES,
     ],
   },
 ];
@@ -978,7 +991,8 @@ for (const category of PACK_CATEGORIES) {
 /** Seed (code) catalog version. Bump when the seed itself changes. */
 // 24: above the Storage catalog (23, dashboard-saved order, now in the
 // seed) so the lighter Plus list (2026-12-23) reaches production.
-export const TEXT_CATALOG_SEED_VERSION = 24;
+// 25: + 50 Text FX templates (engine v1, fx=1 apps only).
+export const TEXT_CATALOG_SEED_VERSION = 25;
 
 function withDefaultSampleText(item: TextTemplatePackItem): TextTemplatePackItem {
   if (item.sampleText?.trim()) return item;

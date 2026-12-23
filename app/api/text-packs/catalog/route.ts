@@ -2,6 +2,7 @@ import { originFromRequest } from "@/lib/catalog";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
 import {
   assertTextCatalogWritable,
+  filterCatalogForFx,
   getTextPackCatalog,
   putTextPackCatalog,
 } from "@/lib/text-catalog-store";
@@ -14,9 +15,17 @@ export function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders() });
 }
 
-/** GET — text effects + templates (Storage first, seed fallback). */
+/**
+ * GET — text effects + templates (Storage first, seed fallback). Text FX
+ * templates only go to apps that send `fx=<engine>` (older apps would show
+ * them as plain text).
+ */
 export async function GET(request: Request) {
-  const catalog = await getTextPackCatalog(originFromRequest(request));
+  const engine = Number(new URL(request.url).searchParams.get("fx") ?? 0);
+  const catalog = filterCatalogForFx(
+    await getTextPackCatalog(originFromRequest(request)),
+    engine,
+  );
   return Response.json(catalog, {
     headers: {
       ...corsHeaders(),

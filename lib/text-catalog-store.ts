@@ -5,6 +5,7 @@ import {
   type TextTemplatePackItem,
 } from "@/lib/catalog";
 import { getSupabaseAdmin, hasSupabaseConfig, storageBucket } from "@/lib/supabase";
+import { TEXT_FX_ENGINE } from "@/lib/text-fx";
 
 export const TEXT_CATALOG_OBJECT_KEY = "text_packs/catalog.json";
 
@@ -159,6 +160,25 @@ export async function putTextPackCatalog(
     });
   if (error) throw new Error(`Storage upload failed: ${error.message}`);
   return next;
+}
+
+/**
+ * Leaves out text FX items needing a newer engine than [engine] (old apps
+ * send none → 0 → no FX items) and stamps the engine on the response.
+ */
+export function filterCatalogForFx(
+  catalog: TextTemplatePackCatalog,
+  engine: number,
+): TextTemplatePackCatalog {
+  const level = Number.isFinite(engine) ? Math.max(0, Math.floor(engine)) : 0;
+  return {
+    ...catalog,
+    fxEngine: Math.min(level, TEXT_FX_ENGINE),
+    categories: catalog.categories.map((category) => ({
+      ...category,
+      items: category.items.filter((item) => !item.fx || (item.fx.engine ?? 1) <= level),
+    })),
+  };
 }
 
 export function assertTextCatalogWritable(
