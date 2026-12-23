@@ -28,6 +28,41 @@ export const NARRATION_MAX_CHUNK_CHARS = 300;
 /** How long a paid run's token works for the rest of its texts. */
 const TOKEN_TTL_MS = 60 * 60 * 1000;
 
+/** Speech one ad pays for. Longer runs take credits: the feature's cost
+ * for every started block of this length. */
+export const NARRATION_AD_SECONDS = 90;
+/** The pause read between two texts of one call. */
+const PAUSE_SECONDS = 1;
+
+/** Seconds a letter takes to say, by script (spaces are free). The app
+ * estimates the same way (narration_service.dart). */
+function letterSeconds(code: number): number {
+  if (/\s/.test(String.fromCodePoint(code))) return 0;
+  if ((code >= 0xac00 && code <= 0xd7a3) || (code >= 0x1100 && code <= 0x11ff)) {
+    return 1 / 6.5;
+  }
+  if (code >= 0x3040 && code <= 0x30ff) return 1 / 7.5;
+  if (code >= 0x4e00 && code <= 0x9fff) return 1 / 4.5;
+  return 1 / 13;
+}
+
+/** About how long the run's speech is (what it costs): its letters plus a
+ * pause per text. */
+export function estimateNarrationSeconds(texts: string[]): number {
+  let seconds = 0;
+  for (const t of texts) {
+    for (const ch of t.trim()) seconds += letterSeconds(ch.codePointAt(0)!);
+    seconds += PAUSE_SECONDS;
+  }
+  return seconds;
+}
+
+/** Blocks of [NARRATION_AD_SECONDS] the run takes (≥ 1): credits charged
+ * are the feature cost times this; an ad covers only one. */
+export function narrationUnits(texts: string[]): number {
+  return Math.max(1, Math.ceil(estimateNarrationSeconds(texts) / NARRATION_AD_SECONDS));
+}
+
 /** Gemini prebuilt voices by `<gender>_<tone>` (the app's voice id). */
 const VOICES = {
   female_calm: "Vindemiatrix",

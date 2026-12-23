@@ -14,6 +14,7 @@ import {
   checkNarrationTexts,
   isNarrationVoice,
   issueRunToken,
+  narrationUnits,
   synthesizeNarration,
   verifyRunToken,
 } from "@/lib/narration";
@@ -37,9 +38,12 @@ const fail = (error: string, status: number) =>
  * text). Returns `{ clips }`: one base64 WAV (24 kHz mono) per text of the
  * chunk, trimmed to its speech.
  *
- * A run is paid once. The call without `token` is the paid one: `x-pay:
- * credits` (+ `x-install-id`) charges the dashboard-set narration cost and
- * refunds it if speech fails; otherwise the app showed an ad. Its answer
+ * A run is paid once, by its expected speech length (`narrationUnits`:
+ * blocks of 90 s). The call without `token` is the paid one: `x-pay:
+ * credits` (+ `x-install-id`) charges the dashboard-set narration cost
+ * times the blocks and refunds it if speech fails; otherwise the app
+ * showed an ad, which covers one block only (402 `needs_credits` with
+ * `units` when longer). Its answer
  * adds `token` (valid 1 h for these texts and this voice) and, with
  * credits, `balance` / `charged`. Calls with `token` speak the run's other
  * chunks without a charge. 402 `insufficient_credits` with `need` /
@@ -82,7 +86,11 @@ export async function POST(request: Request) {
       return fail("bad_token", 403);
     }
   } else {
-    const charged = await chargeCredits(request, NARRATION_FEATURE_ID);
+    const units = narrationUnits(list);
+    if (units > 1 && request.headers.get("x-pay") !== "credits") {
+      return NextResponse.json({ error: "needs_credits", units }, { status: 402 });
+    }
+    const charged = await chargeCredits(request, NARRATION_FEATURE_ID, units);
     if (charged instanceof NextResponse) return charged;
     charge = charged;
   }

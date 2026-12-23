@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad_options" }, { status: 400 });
   }
 
-  const charge = await chargeCredits(request, SCENE_FEATURE_ID);
+  const charge = await chargeCredits(request, SCENE_FEATURE_ID, 1);
   if (charge instanceof NextResponse) return charge;
 
   try {

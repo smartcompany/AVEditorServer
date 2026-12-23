@@ -48,11 +48,13 @@ export async function readMedia(
 
 export type CreditCharge = { accountId: string; cost: number; balance: number };
 
-/** Charges [featureId] when the app sent `x-pay: credits`; null when paid
- * another way (ad / free run). A `NextResponse` is the error to return. */
+/** Charges [featureId] ([units] times its cost) when the app sent `x-pay:
+ * credits`; null when paid another way (ad / free run). A `NextResponse`
+ * is the error to return. */
 export async function chargeCredits(
   request: Request,
   featureId: string,
+  units: number,
 ): Promise<CreditCharge | null | NextResponse> {
   if (request.headers.get("x-pay") !== "credits") return null;
   const deviceKey = request.headers.get("x-install-id")?.trim() ?? "";
@@ -60,7 +62,7 @@ export async function chargeCredits(
     return fail("credits_unavailable", 400);
   }
   try {
-    const spent = await spendFeature(deviceKey, featureId);
+    const spent = await spendFeature(deviceKey, featureId, units);
     return {
       accountId: spent.account.id,
       cost: spent.cost,

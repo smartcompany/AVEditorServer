@@ -283,12 +283,14 @@ export async function spendCredits(
 export async function spendFeature(
   deviceKey: string,
   featureId: string,
+  /** Times the feature's cost to charge (e.g. AI narration per 90 s). */
+  units: number,
 ): Promise<{ account: CreditAccount; cost: number }> {
   const [account, plansConfig] = await Promise.all([
     bootstrapAccount(deviceKey),
     getPlansConfig(),
   ]);
-  const cost = featureCost(featureId, plansConfig);
+  const cost = featureCost(featureId, plansConfig) * Math.max(1, Math.floor(units));
   if (cost <= 0) return { account, cost: 0 };
   if (account.balance < cost) {
     const err = new Error("insufficient_credits") as Error & {

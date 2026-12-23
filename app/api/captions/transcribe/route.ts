@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   const language =
     langParam && /^[a-z]{2}$/.test(langParam) ? langParam : null;
 
-  const charge = await chargeCredits(request, FEATURE_ID);
+  const charge = await chargeCredits(request, FEATURE_ID, 1);
   if (charge instanceof NextResponse) return charge;
 
   try {
