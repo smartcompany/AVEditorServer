@@ -105,9 +105,10 @@ export async function refundCharge(
   }
 }
 
-/** How the call was paid: credits, a saved free run (`pass`), an ad, or
- * nothing (`free`). */
-function paidWith(h: Headers, credits: number): string {
+/** How the call was paid: credits, a saved free run (`pass`), an ad,
+ * nothing (`free`), or on an earlier call of the same run (`run`). */
+function paidWith(h: Headers, credits: number, runPart: boolean): string {
+  if (runPart) return "run";
   if (credits > 0) return "credits";
   const pay = h.get("x-pay");
   return pay === "pass" || pay === "free" ? pay : "ad";
@@ -127,6 +128,8 @@ export async function recordUsage(
     paidCredits: number;
     /** Credits given back because nothing was found. */
     refundedCredits: number;
+    /** A later call of a run paid on its first call. */
+    runPart?: boolean;
   },
 ) {
   if (!hasSupabaseConfig()) return;
@@ -149,7 +152,11 @@ export async function recordUsage(
           cost_usd: Number(usage.costUsd.toFixed(6)),
           language: usage.language ?? "auto",
           cues: usage.results,
-          paid: paidWith(h, usage.paidCredits + usage.refundedCredits),
+          paid: paidWith(
+            h,
+            usage.paidCredits + usage.refundedCredits,
+            usage.runPart === true,
+          ),
           credits: usage.paidCredits,
           ...(usage.refundedCredits > 0
             ? { refunded_credits: usage.refundedCredits }

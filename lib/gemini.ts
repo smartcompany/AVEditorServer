@@ -11,6 +11,8 @@ type Price = { input: number; output: number };
 const PRICES: Record<string, Price> = {
   "gemini-3.1-flash-lite": { input: 0.5, output: 1.5 },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5 },
+  // Text in, audio out (audio tokens: 25 per second).
+  "gemini-3.8-flash-lite-tts": { input: 0.5, output: 10 },
 };
 const FLASH_3_8_PRICE_2026: Price = { input: 0.75, output: 3.75 };
 const FLASH_3_8_PRICE: Price = { input: 1.5, output: 7.5 };
@@ -32,7 +34,7 @@ export type CaptionUsage = {
   costUsd: number;
 };
 
-function estimateUsage(
+export function estimateUsage(
   model: string,
   meta: Record<string, unknown> | undefined,
 ): CaptionUsage {
