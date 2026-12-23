@@ -17,7 +17,7 @@ export default function TermsPage() {
 
       <Section title="1. Service">
         <p>
-          These Terms of Service govern your use of {SITE.appName}
+          These Terms of Service govern your use of {SITE.appFullName}
           {" "}(&ldquo;{SITE.appName}&rdquo; or &ldquo;the app&rdquo;), a video editing app for
           iPhone, Android and Mac with sharing to YouTube, TikTok and other
           services. By installing or using {SITE.appName}, you agree to these

@@ -17,7 +17,7 @@ export default function PrivacyPage() {
 
       <Section title="1. Overview">
         <p>
-          This Privacy Policy explains how {SITE.appName}
+          This Privacy Policy explains how {SITE.appFullName}
           {" "}(&ldquo;{SITE.appName}&rdquo; or &ldquo;the app&rdquo;), a video editing app for
           iPhone, Android and Mac, handles your data. {SITE.appName} handles
           personal data as little as possible. Videos and projects you edit stay on your device and are not
