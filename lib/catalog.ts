@@ -763,10 +763,13 @@ const KEEP_CRAWL_TEMPLATES: TextTemplatePackItem[] = [
   ),
 ];
 
-const MORE_TEMPLATES: TextTemplatePackItem[] = [
-  ...KEEP_CRAWL_TEMPLATES,
-  ...CAPCUT_TEXT_TEMPLATES,
-];
+/** Crawls sit right after Breaking News (the order the dashboard saved). */
+const MORE_TEMPLATES: TextTemplatePackItem[] = CAPCUT_TEXT_TEMPLATES.flatMap(
+  (item) =>
+    item.id === "tpl_breaking_news"
+      ? [item, ...[...KEEP_CRAWL_TEMPLATES].reverse()]
+      : [item],
+);
 
 /**
  * Effects + templates served to the Flutter client.
@@ -777,13 +780,12 @@ const MORE_TEMPLATES: TextTemplatePackItem[] = [
  * Text look access tiers. Credits are AI-only — these never cost credits.
  * Plus unlocks Plus; Pro/Studio unlock Plus + Pro.
  *
- * Policy: everyday / casual looks stay free. Neon, metallic, cinematic,
- * broadcast, and specialty motion packs are Plus.
+ * Policy: about a third is Plus. Everyday / casual looks and simple
+ * motion (glow, lower third, ticker, blur / wave / dissolve, big type) are
+ * free; neon, metallic, cinematic and specialty packs are Plus.
  */
 export const PLUS_PACK_ITEM_IDS = new Set<string>([
   // Effects — neon / metallic / specialty polish
-  "effect_glow",
-  "effect_color_pop",
   "effect_candy",
   "effect_neon_pink",
   "effect_neon_blue",
@@ -807,20 +809,14 @@ export const PLUS_PACK_ITEM_IDS = new Set<string>([
   "tpl_neon",
   "tpl_star_wars_crawl",
   "tpl_credits_scroll",
-  "tpl_big_typography",
   "tpl_newspaper",
   "tpl_breaking_news",
   "tpl_logo_intro",
   "tpl_text_behind",
   "tpl_mirror_text",
-  "tpl_wave_text",
-  "tpl_blur_slide",
-  "tpl_dissolve_text",
   "tpl_3d_extruded",
   "tpl_perspective_text",
   "tpl_karaoke_highlight",
-  "tpl_news_ticker",
-  "tpl_lower_third",
   "tpl_split_compare",
   "tpl_be_in_a_book",
   "tpl_product_launch",
@@ -980,7 +976,9 @@ for (const category of PACK_CATEGORIES) {
 }
 
 /** Seed (code) catalog version. Bump when the seed itself changes. */
-export const TEXT_CATALOG_SEED_VERSION = 22;
+// 24: above the Storage catalog (23, dashboard-saved order, now in the
+// seed) so the lighter Plus list (2026-12-23) reaches production.
+export const TEXT_CATALOG_SEED_VERSION = 24;
 
 function withDefaultSampleText(item: TextTemplatePackItem): TextTemplatePackItem {
   if (item.sampleText?.trim()) return item;

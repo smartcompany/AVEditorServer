@@ -2140,8 +2140,9 @@ const BASIC: TransitionItemDto[] = [
  * Effect access tiers (CapCut-style). Credits are AI-only — these never
  * cost credits. Plus unlocks Plus; Pro/Studio unlock Plus + Pro.
  *
- * Policy: simple fades / wipes / slides / zooms stay free. 3D, puzzle,
- * glitch, whip, squeeze, and other stylized motion are Plus.
+ * Policy: about a third is Plus. Fades / wipes / slides / zooms plus
+ * cross zoom, whip, flip and blinds are free; 3D, puzzle, glitch, squeeze
+ * and other stylized motion are Plus.
  */
 export const PLUS_TRANSITION_IDS = new Set<string>([
   "spinin",
@@ -2152,18 +2153,13 @@ export const PLUS_TRANSITION_IDS = new Set<string>([
   "mosaic",
   "puzzleleft",
   "puzzleright",
-  "crosszoom",
   "ripple",
   "spinblur",
-  "flip",
   "glitch",
   "smash",
-  "blinds",
   "tiles",
   "roll",
   "stamp",
-  "whipleft",
-  "whipright",
   "squeezeh",
   "squeezev",
 ]);
@@ -2190,7 +2186,8 @@ for (const item of BASIC) {
 // Above the Storage catalog's version (45 on 2026-12-10, saved with only 22
 // items) so production serves all 50 seed transitions. The next dashboard
 // save stores version ≥ seed + 1 and wins again.
-export const TRANSITION_CATALOG_SEED_VERSION = 46;
+// 47: lighter Plus list (2026-12-23).
+export const TRANSITION_CATALOG_SEED_VERSION = 47;
 
 export const TRANSITION_CATALOG: TransitionCatalogDto = {
   version: TRANSITION_CATALOG_SEED_VERSION,
