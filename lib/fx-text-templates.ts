@@ -2515,3 +2515,30 @@ export const FX_PLUS_ITEM_IDS = [
   "tpl_fx_zoom_tunnel",
   "tpl_fx_matrix",
 ];
+
+/**
+ * Shown first in the templates panel (no scrolling to find the new FX).
+ * Mostly free so first-time users can try them; a couple of Plus showpieces.
+ */
+export const FX_FEATURED_ITEM_IDS = [
+  "tpl_fx_explode",
+  "tpl_fx_heart_burst",
+  "tpl_fx_confetti",
+  "tpl_fx_comic_boom",
+  "tpl_fx_firework",
+  "tpl_fx_balloon_pop",
+  "tpl_fx_map_pin",
+  "tpl_fx_airplane",
+  "tpl_fx_stamp_slam",
+  "tpl_fx_snowfall",
+];
+
+const featured = new Set(FX_FEATURED_ITEM_IDS);
+
+export const FX_FEATURED_TEMPLATES: TextTemplatePackItem[] = FX_FEATURED_ITEM_IDS.map(
+  (id) => FX_TEXT_TEMPLATES.find((item) => item.id === id)!,
+);
+
+export const FX_OTHER_TEMPLATES: TextTemplatePackItem[] = FX_TEXT_TEMPLATES.filter(
+  (item) => !featured.has(item.id),
+);

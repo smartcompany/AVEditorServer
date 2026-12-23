@@ -16,7 +16,11 @@ import type { TextFx } from "./text-fx";
 import type { TextComposition } from "./text-composition";
 import { compositionSampleText } from "./text-composition";
 import { CAPCUT_TEXT_TEMPLATES } from "./capcut-text-templates";
-import { FX_PLUS_ITEM_IDS, FX_TEXT_TEMPLATES } from "./fx-text-templates";
+import {
+  FX_FEATURED_TEMPLATES,
+  FX_OTHER_TEMPLATES,
+  FX_PLUS_ITEM_IDS,
+} from "./fx-text-templates";
 
 export type TextStyleStroke = {
   widthFactor: number;
@@ -929,6 +933,9 @@ export const PACK_CATEGORIES: TextTemplatePackCategory[] = [
     id: "templates",
     title: "Templates",
     items: [
+      // Featured Text FX first so the panel opens on them (fx=1 apps only;
+      // older apps get the list without them, order unchanged).
+      ...FX_FEATURED_TEMPLATES,
       {
         id: "pack_journal",
         title: "Journal",
@@ -971,7 +978,7 @@ export const PACK_CATEGORIES: TextTemplatePackCategory[] = [
       },
       ...MORE_TEMPLATES,
       // Text FX (engine v1) — only apps that send fx=1 receive these.
-      ...FX_TEXT_TEMPLATES,
+      ...FX_OTHER_TEMPLATES,
     ],
   },
 ];
