@@ -3,6 +3,7 @@ import {
   TEXT_CATALOG_SEED_VERSION,
   type TextTemplatePackCatalog,
   type TextTemplatePackItem,
+  type TextStyleTemplate,
 } from "@/lib/catalog";
 import { getSupabaseAdmin, hasSupabaseConfig, storageBucket } from "@/lib/supabase";
 import { TEXT_FX_ENGINE } from "@/lib/text-fx";
@@ -163,6 +164,22 @@ export async function putTextPackCatalog(
 }
 
 /**
+ * Says outright that a part naming its own colour does not follow the text
+ * colour. App versions up to 1.0.17 follow it when `useAccent` is missing, so
+ * the outline came out in the fill colour there.
+ */
+function withExplicitAccent(style: TextStyleTemplate): TextStyleTemplate {
+  const own = <T extends { useAccent?: boolean; color?: number }>(part: T): T =>
+    part.useAccent == null && part.color != null ? { ...part, useAccent: false } : part;
+  return {
+    ...style,
+    ...(style.strokes && { strokes: style.strokes.map(own) }),
+    ...(style.glow && { glow: own(style.glow) }),
+    ...(style.lineBackground && { lineBackground: own(style.lineBackground) }),
+  };
+}
+
+/**
  * Leaves out text FX items needing a newer engine than [engine] (old apps
  * send none → 0 → no FX items) and stamps the engine on the response.
  */
@@ -176,7 +193,9 @@ export function filterCatalogForFx(
     fxEngine: Math.min(level, TEXT_FX_ENGINE),
     categories: catalog.categories.map((category) => ({
       ...category,
-      items: category.items.filter((item) => !item.fx || (item.fx.engine ?? 1) <= level),
+      items: category.items
+        .filter((item) => !item.fx || (item.fx.engine ?? 1) <= level)
+        .map((item) => ({ ...item, style: withExplicitAccent(item.style) })),
     })),
   };
 }

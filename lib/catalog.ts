@@ -999,7 +999,9 @@ for (const category of PACK_CATEGORIES) {
 // 24: above the Storage catalog (23, dashboard-saved order, now in the
 // seed) so the lighter Plus list (2026-12-23) reaches production.
 // 25: + 50 Text FX templates (engine v1, fx=1 apps only).
-export const TEXT_CATALOG_SEED_VERSION = 25;
+// 26: outline / glow colours say `useAccent: false` (see text-catalog-store);
+// the bump makes installed apps drop their cached copy.
+export const TEXT_CATALOG_SEED_VERSION = 26;
 
 function withDefaultSampleText(item: TextTemplatePackItem): TextTemplatePackItem {
   if (item.sampleText?.trim()) return item;
