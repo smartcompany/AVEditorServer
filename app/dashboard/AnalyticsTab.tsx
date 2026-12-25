@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import AdSettingsPanel from "./AdSettingsPanel";
 import RetentionPanel from "./RetentionPanel";
 import { ui } from "./ui";
 
@@ -278,6 +279,7 @@ export default function AnalyticsTab({ mode }: Props) {
     return (
       <div>
         {header}
+        <AdSettingsPanel />
         <div style={ui.cards}>
           <Card label="구독 성공" value={purchases} sub={`${inst("purchase_success")}명 · 페이월 대비 ${pct(purchases, paywall)}`} />
           <Card label="광고로 잠금 해제" value={adOk} sub={`${inst("ad_unlock_success")}명 · 실패/스킵 ${adFail}`} />
