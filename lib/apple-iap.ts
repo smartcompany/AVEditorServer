@@ -10,6 +10,7 @@
  */
 
 import {
+  createHash,
   createPrivateKey,
   sign as cryptoSign,
   verify as cryptoVerify,
@@ -110,20 +111,63 @@ function decodeJwsPayload<T = Record<string, unknown>>(jws: string): T {
   return JSON.parse(base64urlToBuffer(parts[1]!).toString("utf8")) as T;
 }
 
+/** SHA-256 of "Apple Root CA - G3" (apple.com/certificateauthority). */
+const APPLE_ROOT_G3_SHA256 =
+  "63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179";
+
+/** DER of the marker extensions Apple puts in App Store signing certs. */
+const OID_APP_STORE_SIGNING = Buffer.from("060a2a864886f76364060b01", "hex");
+const OID_APPLE_WWDR_CA = Buffer.from("060a2a864886f76364060201", "hex");
+
 /**
- * Verify JWS using x5c leaf cert from the header (App Store signed payloads).
- * Sufficient for transaction / notification payloads from Apple.
+ * Checks that [x5c] (leaf, intermediate, root; base64 DER) leads to Apple's
+ * root and is meant for App Store signing. Returns the leaf. Without this a
+ * self-made certificate could sign a purchase that never happened.
  */
+export function verifyAppleCertChain(x5c: string[], at: Date): X509Certificate {
+  if (x5c.length !== 3) throw new Error("jws_chain_length");
+  const [leaf, intermediate, root] = x5c.map(
+    (der) => new X509Certificate(Buffer.from(der, "base64")),
+  ) as [X509Certificate, X509Certificate, X509Certificate];
+
+  const rootHash = createHash("sha256").update(root.raw).digest("hex");
+  if (rootHash !== APPLE_ROOT_G3_SHA256) throw new Error("jws_root_untrusted");
+  if (
+    !intermediate.ca ||
+    !intermediate.checkIssued(root) ||
+    !intermediate.verify(root.publicKey) ||
+    !leaf.checkIssued(intermediate) ||
+    !leaf.verify(intermediate.publicKey)
+  ) {
+    throw new Error("jws_chain_invalid");
+  }
+  if (
+    !leaf.raw.includes(OID_APP_STORE_SIGNING) ||
+    !intermediate.raw.includes(OID_APPLE_WWDR_CA)
+  ) {
+    throw new Error("jws_cert_purpose");
+  }
+  for (const cert of [leaf, intermediate, root]) {
+    if (at < new Date(cert.validFrom) || at > new Date(cert.validTo)) {
+      throw new Error("jws_cert_expired");
+    }
+  }
+  return leaf;
+}
+
+/** Payload of a JWS signed by the App Store (transactions, notifications). */
 export function verifyAppleJws<T = Record<string, unknown>>(jws: string): T {
   const parts = jws.split(".");
   if (parts.length !== 3) throw new Error("invalid_jws");
   const header = JSON.parse(
     base64urlToBuffer(parts[0]!).toString("utf8"),
   ) as { x5c?: string[]; alg?: string };
-  const x5c = header.x5c?.[0];
-  if (!x5c) throw new Error("jws_missing_x5c");
-  const certPem = `-----BEGIN CERTIFICATE-----\n${x5c.match(/.{1,64}/g)?.join("\n")}\n-----END CERTIFICATE-----\n`;
-  const cert = new X509Certificate(certPem);
+  if (header.alg !== "ES256") throw new Error("jws_alg_invalid");
+  if (!header.x5c?.length) throw new Error("jws_missing_x5c");
+  // Certificates must have been valid when Apple signed.
+  const signedDate = decodeJwsPayload<{ signedDate?: unknown }>(jws).signedDate;
+  const signedAt = typeof signedDate === "number" ? new Date(signedDate) : new Date();
+  const cert = verifyAppleCertChain(header.x5c, signedAt);
   const data = Buffer.from(`${parts[0]}.${parts[1]}`);
   const sig = base64urlToBuffer(parts[2]!);
   // StoreKit JWS uses ES256 with IEEE P1363 signatures.
@@ -164,7 +208,7 @@ export function subscriptionFromAppleTransaction(
     throw new Error("apple_tx_incomplete");
   }
   const bundleId = process.env.APPLE_IAP_BUNDLE_ID?.trim();
-  if (bundleId && tx.bundleId && tx.bundleId !== bundleId) {
+  if (bundleId && tx.bundleId !== bundleId) {
     throw new Error("apple_bundle_mismatch");
   }
   return {

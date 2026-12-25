@@ -42,9 +42,21 @@ async function ledger(
   if (error) throw error;
 }
 
-export async function findAccountByDevice(
-  deviceKey: string,
-): Promise<CreditAccount | null> {
+/**
+ * A device whose credits moved to a login's account keeps its row, with this
+ * plus that account's id in last_credit_grant_ym: the app asks by device key,
+ * and several devices can share one account. (Deleting the row made the next
+ * request open a new one, which was paid the month's credits again.)
+ */
+const MERGED_PREFIX = "merged:";
+
+function mergedInto(row: CreditAccount): string | null {
+  const key = row.last_credit_grant_ym;
+  return key?.startsWith(MERGED_PREFIX) ? key.slice(MERGED_PREFIX.length) : null;
+}
+
+/** The device's own row, not followed to the account it was merged into. */
+async function findDeviceRow(deviceKey: string): Promise<CreditAccount | null> {
   const sb = getSupabaseAdmin();
   const { data, error } = await sb
     .from("aveditor_credit_accounts")
@@ -53,6 +65,34 @@ export async function findAccountByDevice(
     .maybeSingle();
   if (error) throw error;
   return (data as CreditAccount | null) ?? null;
+}
+
+/** Account the device uses: its own, or the login's it was merged into. */
+export async function findAccountByDevice(
+  deviceKey: string,
+): Promise<CreditAccount | null> {
+  const row = await findDeviceRow(deviceKey);
+  if (!row) return null;
+  const target = mergedInto(row);
+  if (!target) return row;
+
+  const sb = getSupabaseAdmin();
+  const { data, error } = await sb
+    .from("aveditor_credit_accounts")
+    .select(ACCOUNT_COLS)
+    .eq("id", target)
+    .maybeSingle();
+  if (error) throw error;
+  if (data) return data as CreditAccount;
+
+  // The login's account was deleted: the device is on its own again.
+  const { error: resetError } = await sb
+    .from("aveditor_credit_accounts")
+    .update({ last_credit_grant_ym: null, updated_at: new Date().toISOString() })
+    .eq("id", row.id)
+    .eq("last_credit_grant_ym", row.last_credit_grant_ym!);
+  if (resetError) throw resetError;
+  return { ...row, last_credit_grant_ym: null };
 }
 
 export async function findAccountByUid(
@@ -139,7 +179,23 @@ export async function ensureMonthlyGrant(
   // Switching from calendar-month keys: this month was already paid out.
   const paidThisMonth =
     isCalendarGrantKey(previous) && previous === calendarGrantKey();
-  return applyGrant(account, paidThisMonth ? 0 : amount, key);
+  // The subscription may have paid this month into another account (bought
+  // under one login, then used with a second one).
+  const paid = paidThisMonth || (await grantRecorded(key));
+  return applyGrant(account, paid ? 0 : amount, key);
+}
+
+/** Whether any account was already paid for this subscription month. */
+async function grantRecorded(key: string): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  const { data, error } = await sb
+    .from("aveditor_credit_ledger")
+    .select("id")
+    .eq("reason", "monthly_grant")
+    .eq("ref", key)
+    .limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
 }
 
 /**
@@ -174,7 +230,8 @@ async function applyGrant(
       last_credit_grant_ym: key,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", account.id);
+    .eq("id", account.id)
+    .eq("balance", account.balance);
   query =
     account.last_credit_grant_ym == null
       ? query.is("last_credit_grant_ym", null)
@@ -331,8 +388,119 @@ export async function refundFeature(
   featureId: string,
 ): Promise<number | null> {
   if (cost <= 0) return null;
+  const balance = await addToBalance(accountId, cost);
+  await ledger(accountId, cost, "refund_feature", featureId);
+  return balance;
+}
+
+/**
+ * The one credit account of a signed-in user, with [deviceKey] pointing at
+ * it. A device's own credits move into the login's account once; credits
+ * that belong to another login stay with that login.
+ */
+export async function accountForLogin(
+  deviceKey: string,
+  firebaseUid: string,
+): Promise<CreditAccount> {
   const sb = getSupabaseAdmin();
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const now = () => new Date().toISOString();
+
+  // Each pass makes one guarded change and reads again, so requests running
+  // at the same time (app launch sends several) can't both move the credits.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const device = await findDeviceRow(deviceKey);
+    if (!device) {
+      await bootstrapAccount(deviceKey);
+      continue;
+    }
+    const byUid = await findAccountByUid(firebaseUid);
+    if (byUid?.id === device.id) return byUid;
+
+    const target = mergedInto(device);
+    if (byUid && target === byUid.id) return byUid;
+
+    if (!byUid && (target || device.firebase_uid)) {
+      // The device's credits are another login's: this one starts empty.
+      const { error } = await sb.from("aveditor_credit_accounts").insert({
+        device_key: `uid:${firebaseUid}`,
+        firebase_uid: firebaseUid,
+        balance: 0,
+        plan_tier: "free",
+      });
+      if (error && error.code !== UNIQUE_VIOLATION) throw error;
+      continue;
+    }
+
+    if (!byUid) {
+      const { data, error } = await sb
+        .from("aveditor_credit_accounts")
+        .update({ firebase_uid: firebaseUid, updated_at: now() })
+        .eq("id", device.id)
+        .is("firebase_uid", null)
+        .select(ACCOUNT_COLS)
+        .maybeSingle();
+      if (error && error.code !== UNIQUE_VIOLATION) throw error;
+      if (!data) continue;
+      await ledger(device.id, 0, "link_uid", firebaseUid);
+      return data as CreditAccount;
+    }
+
+    if (device.firebase_uid) {
+      // Another login's account sits on this device's row: free the device
+      // key and give the device a row of its own that points at this login.
+      const { error } = await sb
+        .from("aveditor_credit_accounts")
+        .update({ device_key: `uid:${device.firebase_uid}`, updated_at: now() })
+        .eq("id", device.id)
+        .eq("device_key", deviceKey);
+      if (error) throw error;
+      const { error: insertError } = await sb
+        .from("aveditor_credit_accounts")
+        .insert({
+          device_key: deviceKey,
+          balance: 0,
+          plan_tier: "free",
+          last_credit_grant_ym: `${MERGED_PREFIX}${byUid.id}`,
+        });
+      if (insertError && insertError.code !== UNIQUE_VIOLATION) throw insertError;
+      continue;
+    }
+
+    // Empty the device's row and point it at the login, only if nothing
+    // changed it since it was read; whoever succeeds adds the credits.
+    let query = sb
+      .from("aveditor_credit_accounts")
+      .update({
+        balance: 0,
+        plan_tier: "free",
+        last_credit_grant_ym: `${MERGED_PREFIX}${byUid.id}`,
+        updated_at: now(),
+      })
+      .eq("id", device.id)
+      .eq("balance", device.balance)
+      .is("firebase_uid", null);
+    query =
+      device.last_credit_grant_ym == null
+        ? query.is("last_credit_grant_ym", null)
+        : query.eq("last_credit_grant_ym", device.last_credit_grant_ym);
+    const { data: moved, error } = await query.select("id").maybeSingle();
+    if (error) throw error;
+    if (!moved) continue;
+    if (device.balance > 0) {
+      await addToBalance(byUid.id, device.balance);
+      await ledger(byUid.id, device.balance, "migrate_from_device", deviceKey);
+    }
+  }
+  throw new Error("link_conflict");
+}
+
+/** Postgres unique_violation: another request created the row first. */
+const UNIQUE_VIOLATION = "23505";
+
+/** Adds [amount] on top of whatever the balance is by then. */
+async function addToBalance(accountId: string, amount: number): Promise<number> {
+  const sb = getSupabaseAdmin();
+  for (let attempt = 0; attempt < 8; attempt++) {
     const { data: row, error: readError } = await sb
       .from("aveditor_credit_accounts")
       .select("balance")
@@ -342,81 +510,25 @@ export async function refundFeature(
     const balance = (row as { balance: number }).balance;
     const { data, error } = await sb
       .from("aveditor_credit_accounts")
-      .update({
-        balance: balance + cost,
-        updated_at: new Date().toISOString(),
-      })
+      .update({ balance: balance + amount, updated_at: new Date().toISOString() })
       .eq("id", accountId)
       .eq("balance", balance)
       .select("balance")
       .maybeSingle();
     if (error) throw error;
-    if (data) {
-      await ledger(accountId, cost, "refund_feature", featureId);
-      return (data as { balance: number }).balance;
-    }
+    if (data) return (data as { balance: number }).balance;
   }
-  throw new Error("refund_conflict");
+  throw new Error("balance_conflict");
 }
 
-/** Merge device account into firebase uid (sum balances, prefer richer tier). */
+/** After login: one account for the user, with this device's purchases. */
 export async function linkFirebaseUid(
   deviceKey: string,
   firebaseUid: string,
 ): Promise<CreditAccount> {
-  const device = await bootstrapAccount(deviceKey);
-  const byUid = await findAccountByUid(firebaseUid);
-  const sb = getSupabaseAdmin();
-  const tierRank: Record<string, number> = {
-    free: 0,
-    plus: 1,
-    pro: 2,
-    studio: 3,
-  };
-
-  // Claim any store subscriptions bought on this device before login.
+  const linked = await accountForLogin(deviceKey, firebaseUid);
   const { claimDeviceSubscriptions } = await import("@/lib/subscriptions");
-  await claimDeviceSubscriptions(deviceKey, firebaseUid);
-
-  if (!byUid || byUid.id === device.id) {
-    const { data, error } = await sb
-      .from("aveditor_credit_accounts")
-      .update({
-        firebase_uid: firebaseUid,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", device.id)
-      .select(ACCOUNT_COLS)
-      .single();
-    if (error) throw error;
-    await ledger(device.id, 0, "link_uid", firebaseUid);
-    return ensureMonthlyGrant(data as CreditAccount);
-  }
-
-  // Merge: keep uid row, add device balance, delete device row.
-  const mergedBalance = byUid.balance + device.balance;
-  const mergedTier =
-    (tierRank[byUid.plan_tier] ?? 0) >= (tierRank[device.plan_tier] ?? 0)
-      ? byUid.plan_tier
-      : device.plan_tier;
-
-  const { data, error } = await sb
-    .from("aveditor_credit_accounts")
-    .update({
-      balance: mergedBalance,
-      plan_tier: mergedTier,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", byUid.id)
-    .select(ACCOUNT_COLS)
-    .single();
-  if (error) throw error;
-
-  if (device.balance > 0) {
-    await ledger(byUid.id, device.balance, "migrate_from_device", deviceKey);
-  }
-  await sb.from("aveditor_credit_accounts").delete().eq("id", device.id);
-  return ensureMonthlyGrant(data as CreditAccount);
+  return (await claimDeviceSubscriptions(deviceKey, firebaseUid)) ?? linked;
 }
 
 export { costFor, totalCost };

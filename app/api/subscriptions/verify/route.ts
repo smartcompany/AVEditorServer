@@ -139,7 +139,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const synced = await syncPlanTierForOwner(owner);
+    const synced = await syncPlanTierForOwner({
+      ...owner,
+      signedIn: true,
+    });
     return json({
       planTier: synced.planTier,
       productId,

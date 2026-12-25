@@ -1,0 +1,248 @@
+/**
+ * Credit account and purchase-check tests against an in-memory database
+ * (no network, no Supabase): npm run test:credits
+ */
+import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
+
+process.env.SUPABASE_URL = "http://memory.test";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "test";
+process.env.APPLE_IAP_BUNDLE_ID = "com.example.app";
+
+type Row = Record<string, unknown>;
+let db: Record<string, Row[]> = {};
+let nextId = 0;
+const UNIQUE: Record<string, string[][]> = {
+  aveditor_credit_accounts: [["device_key"], ["firebase_uid"]],
+  aveditor_subscriptions: [["platform", "store_identity"]],
+};
+
+/** The part of PostgREST the credit code uses. */
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  await new Promise((r) => setTimeout(r, Math.random() * 3)); // interleave
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (!url.pathname.startsWith("/rest/v1/")) {
+    return new Response(JSON.stringify({ message: "not found" }), { status: 400 });
+  }
+  const name = url.pathname.slice("/rest/v1/".length);
+  const table = (db[name] ??= []);
+  const headers = new Headers(init?.headers);
+  const method = init?.method ?? "GET";
+  const reserved = new Set(["select", "order", "limit", "on_conflict", "columns"]);
+  const match = (row: Row) =>
+    [...url.searchParams].every(([k, v]) => {
+      if (reserved.has(k)) return true;
+      if (v === "is.null") return row[k] == null;
+      assert.ok(v.startsWith("eq."), `filter ${k}=${v}`);
+      return row[k] != null && String(row[k]) === v.slice(3);
+    });
+  const clash = (row: Row) =>
+    (UNIQUE[name] ?? []).some((cols) =>
+      table.some((r) => r !== row && cols.every((c) => row[c] != null && r[c] === row[c])),
+    );
+  const conflict = () =>
+    new Response(JSON.stringify({ code: "23505", message: "duplicate" }), { status: 409 });
+
+  let out: Row[];
+  if (method === "GET") {
+    out = table.filter(match);
+  } else if (method === "PATCH") {
+    out = table.filter(match);
+    for (const row of out) {
+      const before = { ...row };
+      Object.assign(row, JSON.parse(String(init!.body)));
+      if (clash(row)) {
+        Object.assign(row, before);
+        return conflict();
+      }
+    }
+  } else if (method === "DELETE") {
+    out = table.filter(match);
+    db[name] = table.filter((r) => !out.includes(r));
+  } else {
+    const body = JSON.parse(String(init!.body)) as Row;
+    const cols = url.searchParams.get("on_conflict")?.split(",");
+    const old = cols && table.find((r) => cols.every((c) => r[c] === body[c]));
+    const row = old ?? {
+      id: `id${++nextId}`,
+      firebase_uid: null,
+      last_credit_grant_ym: null,
+      created_at: new Date().toISOString(),
+    };
+    Object.assign(row, body);
+    if (clash(row)) return conflict();
+    if (!old) table.push(row);
+    out = [row];
+  }
+  const limit = url.searchParams.get("limit");
+  if (limit) out = out.slice(0, Number(limit));
+  const single = headers.get("accept")?.includes("vnd.pgrst.object");
+  if (single && out.length !== 1) {
+    return new Response(
+      JSON.stringify({ code: "PGRST116", details: `Results contain ${out.length} rows` }),
+      { status: 406 },
+    );
+  }
+  return new Response(JSON.stringify(single ? out[0] : out), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}) as typeof fetch;
+
+async function main() {
+  const accounts = await import("../lib/credit-accounts");
+  const subs = await import("../lib/subscriptions");
+  const apple = await import("../lib/apple-iap");
+  const { defaultPlansConfig } = await import("../lib/plans-config");
+  const plus = defaultPlansConfig().plans.find((p) => p.id === "plus")!;
+  const monthly = plus.monthlyCredits;
+  const DAY = 86_400_000;
+
+  const buy = (uid: string, device: string, expires = Date.now() + 20 * DAY) =>
+    subs.upsertSubscription({
+      firebaseUid: uid,
+      deviceKey: device,
+      platform: "ios",
+      productId: plus.storeProductIdMonthly,
+      storeIdentity: "tx1",
+      originalTransactionId: "tx1",
+      status: "active",
+      expiresAt: new Date(expires),
+    });
+  const signedIn = (uid: string, device: string) =>
+    subs.syncPlanTierForOwner({ firebaseUid: uid, deviceKey: device, signedIn: true });
+  /** What the app sends when it starts, all at once. */
+  const launch = async (uid: string, device: string) => {
+    await Promise.all([
+      accounts.bootstrapAccount(device),
+      accounts.linkFirebaseUid(device, uid),
+      signedIn(uid, device),
+    ]);
+    return accounts.bootstrapAccount(device);
+  };
+  const total = () =>
+    (db.aveditor_credit_accounts ?? []).reduce((n, r) => n + Number(r.balance), 0);
+
+  const tests: Record<string, () => Promise<void>> = {
+    async "a new subscriber gets the month's credits once"() {
+      await accounts.bootstrapAccount("phone");
+      await accounts.linkFirebaseUid("phone", "A");
+      const before = total();
+      await buy("A", "phone");
+      const synced = await signedIn("A", "phone");
+      assert.equal(synced.planTier, "plus");
+      assert.equal(synced.account!.balance, before + monthly);
+      for (let i = 0; i < 3; i++) await launch("A", "phone");
+      assert.equal((await accounts.bootstrapAccount("phone")).balance, before + monthly);
+    },
+    async "a second phone shares the balance; launches add nothing"() {
+      await accounts.linkFirebaseUid("old", "A");
+      await buy("A", "old");
+      await signedIn("A", "old");
+      await accounts.bootstrapAccount("new");
+      const sum = total();
+      for (let i = 0; i < 4; i++) {
+        await launch("A", "new");
+        await launch("A", "old");
+      }
+      assert.equal(total(), sum);
+      assert.equal((await accounts.bootstrapAccount("new")).balance, sum);
+      assert.equal((await accounts.bootstrapAccount("old")).balance, sum);
+      const { account, cost } = await accounts.spendFeature("new", "auto_captions", 1);
+      assert.ok(cost > 0);
+      assert.equal(account.balance, sum - cost);
+      assert.equal((await accounts.bootstrapAccount("old")).balance, sum - cost);
+      assert.equal(await accounts.refundFeature(account.id, cost, "auto_captions"), sum);
+    },
+    async "launches at the same time move the credits once"() {
+      await accounts.linkFirebaseUid("old", "A");
+      await buy("A", "old");
+      await signedIn("A", "old");
+      await accounts.bootstrapAccount("new");
+      const sum = total();
+      await Promise.all(Array.from({ length: 5 }, () => launch("A", "new")));
+      assert.equal(total(), sum);
+    },
+    async "a renewal pays again, once"() {
+      await accounts.linkFirebaseUid("old", "A");
+      await buy("A", "old", Date.now() + DAY);
+      await signedIn("A", "old");
+      await launch("A", "new");
+      const sum = total();
+      await buy("A", "old", Date.now() + 31 * DAY);
+      // Store notification: names the owner, nobody signed in.
+      await subs.syncPlanTierForOwner({ firebaseUid: "A", deviceKey: "old" });
+      await launch("A", "new");
+      await launch("A", "old");
+      assert.equal(total(), sum + monthly);
+    },
+    async "another login on the phone leaves the first one's credits alone"() {
+      await accounts.linkFirebaseUid("phone", "A");
+      await buy("A", "phone");
+      const a = (await signedIn("A", "phone")).account!.balance;
+      const b = await accounts.linkFirebaseUid("phone", "B");
+      assert.equal(b.balance, 0);
+      assert.equal((await accounts.findAccountByUid("A"))!.balance, a);
+      assert.equal((await launch("A", "phone")).balance, a);
+      assert.equal(total(), a);
+    },
+    async "expiry ends the plan and keeps the credits"() {
+      await accounts.linkFirebaseUid("phone", "A");
+      await buy("A", "phone");
+      const had = (await signedIn("A", "phone")).account!.balance;
+      await buy("A", "phone", Date.now() - DAY);
+      const after = await signedIn("A", "phone");
+      assert.equal(after.planTier, "free");
+      assert.equal(after.account!.balance, had);
+    },
+    async "a deleted login frees its other devices"() {
+      await accounts.linkFirebaseUid("old", "A");
+      await launch("A", "new");
+      db.aveditor_credit_accounts = db.aveditor_credit_accounts!.filter(
+        (r) => r.firebase_uid !== "A",
+      );
+      const alone = await accounts.bootstrapAccount("new");
+      assert.equal(alone.device_key, "new");
+      await accounts.linkFirebaseUid("new", "B");
+      assert.equal((await accounts.findAccountByUid("B"))!.id, alone.id);
+    },
+    async "a purchase signed with a home-made key is refused"() {
+      const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+      const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+      const forge = (header: unknown) => {
+        const body = `${enc(header)}.${enc({
+          bundleId: "com.example.app",
+          productId: plus.storeProductIdMonthly,
+          originalTransactionId: "fake",
+          expiresDate: Date.now() + DAY,
+        })}`;
+        const sig = sign("sha256", Buffer.from(body), {
+          key: privateKey,
+          dsaEncoding: "ieee-p1363",
+        });
+        return `${body}.${sig.toString("base64url")}`;
+      };
+      assert.throws(() => apple.verifyAppleSignedTransaction(forge({ alg: "ES256" })), /x5c/);
+      assert.throws(
+        () => apple.verifyAppleSignedTransaction(forge({ alg: "ES256", x5c: ["AAAA"] })),
+        /chain_length/,
+      );
+      assert.throws(() => apple.verifyAppleSignedTransaction(forge({ alg: "none" })), /alg/);
+    },
+  };
+
+  let failed = 0;
+  for (const [name, run] of Object.entries(tests)) {
+    db = {};
+    try {
+      await run();
+      console.log(`ok   ${name}`);
+    } catch (e) {
+      failed++;
+      console.log(`FAIL ${name}\n`, e);
+    }
+  }
+  if (failed) process.exit(1);
+}
+
+void main();

@@ -37,7 +37,10 @@ export async function GET(request: NextRequest) {
       firebaseUid: user?.uid ?? null,
       deviceKey,
     };
-    const synced = await syncPlanTierForOwner(owner);
+    const synced = await syncPlanTierForOwner({
+      ...owner,
+      signedIn: user != null,
+    });
     const rows = await listSubscriptionsForOwner(owner);
     const active = rows.filter((r) =>
       isSubscriptionActive(r.status, r.expires_at),

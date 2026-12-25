@@ -1,5 +1,6 @@
 import { getSupabaseAdmin } from "@/lib/supabase";
 import {
+  accountForLogin,
   bootstrapAccount,
   ensureCalendarMonthGrant,
   ensureMonthlyGrant,
@@ -310,19 +311,26 @@ async function applyPlanTierToAccount(
 
 /**
  * Recompute credit account plan_tier from active subscriptions.
- * Prefer device account when deviceKey is present; otherwise uid account.
+ * [signedIn]: [firebaseUid] is signed in on [deviceKey] right now, so the
+ * device is linked to that login's account. Store notifications leave it
+ * out: they name the device of the purchase, which may have changed hands,
+ * and only touch the owner's account.
  */
 export async function syncPlanTierForOwner(opts: {
   firebaseUid?: string | null;
   deviceKey?: string | null;
+  signedIn?: boolean;
 }): Promise<{ planTier: PlanTier; account: CreditAccount | null }> {
   const firebaseUid = opts.firebaseUid?.trim() || null;
-  const deviceKey = opts.deviceKey?.trim() || null;
+  const deviceKey =
+    firebaseUid && !opts.signedIn ? null : opts.deviceKey?.trim() || null;
   const rows = await listSubscriptionsForOwner({ firebaseUid, deviceKey });
   const planTier = bestActiveTier(rows);
 
   let account: CreditAccount | null = null;
-  if (deviceKey) {
+  if (deviceKey && firebaseUid) {
+    account = await accountForLogin(deviceKey, firebaseUid);
+  } else if (deviceKey) {
     account = await findAccountByDevice(deviceKey);
     if (!account && planTier !== "free") {
       account = await bootstrapAccount(deviceKey);
@@ -371,20 +379,30 @@ export async function syncPlanTierForUid(
   return syncPlanTierForOwner({ firebaseUid });
 }
 
-/** Attach device-owned store rows to a Firebase uid after app login. */
+/**
+ * After app login: attaches store rows bought on this device without a login
+ * and returns the user's account with plan and credits up to date.
+ */
 export async function claimDeviceSubscriptions(
   deviceKey: string,
   firebaseUid: string,
-): Promise<void> {
+): Promise<CreditAccount | null> {
   const sb = getSupabaseAdmin();
-  await sb
+  const { error } = await sb
     .from("aveditor_subscriptions")
     .update({
       firebase_uid: firebaseUid,
       updated_at: new Date().toISOString(),
     })
-    .eq("device_key", deviceKey);
-  await syncPlanTierForOwner({ firebaseUid, deviceKey });
+    .eq("device_key", deviceKey)
+    .is("firebase_uid", null);
+  if (error) throw error;
+  const synced = await syncPlanTierForOwner({
+    firebaseUid,
+    deviceKey,
+    signedIn: true,
+  });
+  return synced.account;
 }
 
 /** Support/dashboard override — does not create a store row. */

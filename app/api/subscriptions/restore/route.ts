@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     };
     const purchases = Array.isArray(body.purchases) ? body.purchases : [];
     if (purchases.length === 0) {
-      const synced = await syncPlanTierForOwner(owner);
+      const synced = await syncPlanTierForOwner({ ...owner, signedIn: true });
       return json({ planTier: synced.planTier, restored: 0 });
     }
 
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const synced = await syncPlanTierForOwner(owner);
+    const synced = await syncPlanTierForOwner({ ...owner, signedIn: true });
     return json({
       planTier: synced.planTier,
       restored,
