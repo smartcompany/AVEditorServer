@@ -8,7 +8,8 @@
  */
 
 /** Clients send `fx=<engine>`; items needing more are left out for them. */
-export const TEXT_FX_ENGINE = 1;
+// 2: `lines`, one line at a time (countdown).
+export const TEXT_FX_ENGINE = 2;
 
 export type FxEase =
   | "linear"
@@ -86,7 +87,8 @@ export type FxOrigin =
   | "right";
 
 export type FxEmitter = {
-  trigger?: "intro" | "hold" | "outro";
+  /** `line`: each line of `lines` as it comes on, except the last. */
+  trigger?: "intro" | "hold" | "outro" | "line";
   atMs?: number;
   emitMs?: number;
   repeatMs?: number;
@@ -142,8 +144,23 @@ export type FxImageLayer = {
   hold?: FxHold;
 };
 
+/** One line of the text at a time, big in the middle; the last one stays. */
+export type FxLines = {
+  /** Time per line; shorter when the title is too short for all of them. */
+  stepMs: number;
+  /** Size of a line × its size in the block. */
+  scale?: number;
+  lastScale?: number;
+  enter: FxMotion;
+  exit?: FxMotion;
+  /** CSS hex of the last line; default the text colour. */
+  lastColor?: string;
+};
+
 export type TextFx = {
   engine: number;
+  /** Replaces `intro`. Needs engine 2. */
+  lines?: FxLines;
   intro?: FxMotion;
   outro?: FxMotion;
   hold?: FxHold;
@@ -356,10 +373,49 @@ export function fxUnitProgress(
 
 // ── Timing ──────────────────────────────────────────────────────────────
 
-export type FxTiming = { spanMs: number; introMs: number; outroMs: number };
+export type FxTiming = {
+  spanMs: number;
+  introMs: number;
+  outroMs: number;
+  /** Time per line and how many, for `lines`; 0 otherwise. */
+  lineMs: number;
+  lineCount: number;
+};
 
-export function fxTiming(fx: TextFx, spanMs: number): FxTiming {
+/** Lines shown one by one: the blank ones are skipped. */
+export function fxLinesOf(text: string): string[] {
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.length > 0 ? lines : [""];
+}
+
+/** A line comes on within its first 60 % and leaves within its last 40 %. */
+const enterMsOf = (lines: FxLines, step: number) =>
+  Math.min(lines.enter.durationMs, Math.floor((step * 6) / 10));
+
+/** How long `fx` moves on `text` without a rest: previews add theirs to it. */
+export function fxMotionMs(fx: TextFx, text: string): number {
+  const intro = fx.lines ? fx.lines.stepMs * fxLinesOf(text).length : (fx.intro?.durationMs ?? 0);
+  return intro + (fx.outro?.durationMs ?? 0);
+}
+
+export function fxTiming(fx: TextFx, spanMs: number, text: string): FxTiming {
   const span = Math.max(1, Math.round(spanMs));
+  if (fx.lines) {
+    const count = fxLinesOf(text).length;
+    // The last line needs time on screen too, so it counts as a step.
+    const outroMs = Math.min(fx.outro?.durationMs ?? 0, Math.floor(span / 4));
+    const lineMs = Math.max(1, Math.min(fx.lines.stepMs, Math.floor((span - outroMs) / count)));
+    return {
+      spanMs: span,
+      introMs: lineMs * (count - 1) + enterMsOf(fx.lines, lineMs),
+      outroMs,
+      lineMs,
+      lineCount: count,
+    };
+  }
   let intro = fx.intro?.durationMs ?? 0;
   let outro = fx.outro?.durationMs ?? 0;
   const budget = span * 0.9;
@@ -368,7 +424,7 @@ export function fxTiming(fx: TextFx, spanMs: number): FxTiming {
     intro = Math.floor(intro * k);
     outro = Math.floor(outro * k);
   }
-  return { spanMs: span, introMs: intro, outroMs: outro };
+  return { spanMs: span, introMs: intro, outroMs: outro, lineMs: 0, lineCount: 0 };
 }
 
 // ── Frame ───────────────────────────────────────────────────────────────
@@ -426,7 +482,22 @@ export type FxImageSample = {
   rotation: number;
 };
 
+/** The one line on screen with `lines`, painted in the middle of the block. */
+export type FxLine = {
+  text: string;
+  /** Size × the line's own, before the motion. Painters lower it to fit. */
+  size: number;
+  opacity: number;
+  dx: number;
+  dy: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  color: string | null;
+};
+
 export type FxFrame = {
+  line?: FxLine;
   glyphs: FxGlyph[];
   /** Whole-block transform (unit `all`); identity otherwise. */
   layer: FxLayer;
@@ -520,7 +591,7 @@ export function evaluateTextFx(opts: {
   rest?: boolean;
 }): FxFrame {
   const { fx, text, fontSize } = opts;
-  const timing = fxTiming(fx, opts.spanMs);
+  const timing = fxTiming(fx, opts.spanMs, text);
   const elapsed = opts.rest
     ? timing.introMs
     : Math.max(0, Math.min(timing.spanMs, Math.round(opts.elapsedMs)));
@@ -552,6 +623,30 @@ export function evaluateTextFx(opts: {
     if (holdMs >= 0 && fx.hold) applyHold(pose, fx.hold, holdMs, holdUnit, holdUnit, fontSize);
     return pose;
   };
+
+  let line: FxLine | undefined;
+  if (fx.lines) {
+    // Resting past the end shows the last line, before the start the first.
+    const last = timing.lineCount - 1;
+    const index = opts.rest
+      ? opts.elapsedMs >= timing.spanMs
+        ? last
+        : 0
+      : Math.min(Math.floor(elapsed / timing.lineMs), last);
+    const p = opts.rest ? restPose() : linePose(fx, fx.lines, timing, index, elapsed, fontSize);
+    const final = index === last && last > 0;
+    line = {
+      text: fxLinesOf(text)[index],
+      size: (final ? fx.lines.lastScale : undefined) ?? fx.lines.scale ?? 1,
+      opacity: clamp01(p.opacity),
+      dx: p.dx,
+      dy: p.dy,
+      scaleX: p.scale * p.sx,
+      scaleY: p.scale * p.sy,
+      rotation: p.rotation,
+      color: (final ? fx.lines.lastColor : undefined) ?? null,
+    };
+  }
 
   const layerUnit = unitKind === "all" && (!fx.hold || (fx.hold.unit ?? "glyph") === "all");
   let glyphs: FxGlyph[];
@@ -602,7 +697,33 @@ export function evaluateTextFx(opts: {
   }
   const textGone = motion != null && motion === fx.outro && motionT >= 1;
   const images = (fx.images ?? []).map((l) => sampleImage(l, timing, elapsed, fontSize, textGone));
-  return { glyphs, layer, particles, images };
+  return { line, glyphs, layer, particles, images };
+}
+
+/** Motion of one line: on, then off again unless it is the last one. */
+function linePose(
+  fx: TextFx,
+  lines: FxLines,
+  timing: FxTiming,
+  index: number,
+  elapsed: number,
+  fontSize: number,
+): Pose {
+  const at = (motion: FxMotion, t: number) => motionPose(motion, clamp01(t), 0, 0, 1, fontSize);
+  const local = elapsed - index * timing.lineMs;
+  const enterMs = enterMsOf(lines, timing.lineMs);
+  if (local < enterMs) return at(lines.enter, local / enterMs);
+  if (index < timing.lineCount - 1) {
+    if (!lines.exit) return restPose();
+    const exitMs = Math.min(lines.exit.durationMs, Math.floor((timing.lineMs * 4) / 10));
+    const start = timing.lineMs - exitMs;
+    return local < start ? restPose() : at(lines.exit, (local - start) / exitMs);
+  }
+  const outroStart = timing.spanMs - timing.outroMs;
+  if (fx.outro && elapsed >= outroStart) return at(fx.outro, (elapsed - outroStart) / timing.outroMs);
+  const pose = restPose();
+  if (fx.hold) applyHold(pose, fx.hold, local - enterMs, 0, 0, fontSize);
+  return pose;
 }
 
 function sampleEmitter(
@@ -616,7 +737,13 @@ function sampleEmitter(
   const trigger = e.trigger ?? "intro";
   const outroStart = timing.spanMs - timing.outroMs;
   const windowStart = trigger === "hold" ? timing.introMs : trigger === "outro" ? outroStart : 0;
-  const windowEnd = trigger === "hold" ? outroStart : timing.spanMs;
+  if (trigger === "line" && timing.lineCount < 2) return;
+  const windowEnd =
+    trigger === "hold"
+      ? outroStart
+      : trigger === "line"
+        ? timing.lineMs * (timing.lineCount - 1)
+        : timing.spanMs;
   const atMs = e.atMs ?? 0;
   const local = elapsed - windowStart - atMs;
   if (local < 0) return;
@@ -626,7 +753,7 @@ function sampleEmitter(
   const speedR = range(e.speed, [2, 5]);
   const sizeR = range(e.size, [0.06, 0.14]);
   const tail = emitMs + life[1];
-  const repeat = trigger === "hold" ? (e.repeatMs ?? 0) : 0;
+  const repeat = trigger === "hold" ? (e.repeatMs ?? 0) : trigger === "line" ? timing.lineMs : 0;
   let first = 0;
   let last = 0;
   if (repeat > 0) {

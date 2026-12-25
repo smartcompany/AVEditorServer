@@ -32,6 +32,8 @@ import {
   type TextEntranceAnimationId,
 } from "@/lib/catalog";
 import { TEXT_FX_ENGINE } from "@/lib/text-fx";
+import { OVERLAY_FONTS_CSS_URL, overlayFontFamily } from "@/lib/overlay-fonts";
+import { GlyphText, type GlyphCss } from "./GlyphText";
 import { FxTextPreview } from "./FxTextPreview";
 import { SortableList, reorderById } from "./SortableList";
 import { ui } from "./ui";
@@ -467,10 +469,14 @@ function argb(value: number | undefined, fallback: string, opacity = 1): string 
 function previewCss(style: TextStyleTemplate, accent: string, fontPx: number) {
   const pick = (useAccent: boolean | undefined, color: number | undefined, fb: string, op = 1) =>
     useAccent ? accent : argb(color, fb, op);
+  // The app takes the opacity field over the colour's own alpha here.
+  const solid = (color: number | undefined) => (color == null ? color : (color | 0xff000000) >>> 0);
 
-  const text: CSSProperties = {
+  const text: GlyphCss = {
+    fontFamily: overlayFontFamily(style.preferredFontId),
+    fontSynthesis: "style",
     fontSize: fontPx,
-    fontWeight: 800,
+    fontWeight: 700,
     lineHeight: 1.15,
     color: style.fillUseAccent ? accent : argb(style.fillColor, "#ffffff"),
   };
@@ -486,21 +492,29 @@ function previewCss(style: TextStyleTemplate, accent: string, fontPx: number) {
     text.WebkitBackgroundClip = "text";
     text.color = "transparent";
   }
-  const stroke = style.strokes?.[style.strokes.length - 1];
-  if (stroke) {
-    text.WebkitTextStroke = `${Math.max(1, stroke.widthFactor * fontPx)}px ${pick(stroke.useAccent, stroke.color, "#000")}`;
-    text.paintOrder = "stroke fill";
+  if (style.strokes?.length) {
+    text.strokes = [...style.strokes]
+      .sort((a, b) => b.widthFactor - a.widthFactor)
+      .map((stroke) => ({
+        width: Math.max(1, stroke.widthFactor * fontPx),
+        color: pick(stroke.useAccent, stroke.color, "#000"),
+      }));
+  }
+  if (style.glow) {
+    // Same defaults as the app's TextStyleGlow.
+    text.glow = {
+      width: Math.max(1, (style.glow.widthFactor ?? 0.12) * fontPx),
+      blur: style.glow.blurFactor * fontPx,
+      color: pick(style.glow.useAccent, solid(style.glow.color), "#fff", style.glow.opacity ?? 0.85),
+    };
   }
   const shadows: string[] = [];
-  if (style.glow) {
-    shadows.push(
-      `0 0 ${style.glow.blurFactor * fontPx}px ${pick(style.glow.useAccent, style.glow.color, "#fff", style.glow.opacity ?? 1)}`,
-    );
-  }
   if (style.shadow) {
-    shadows.push(
-      `${style.shadow.dxFactor * fontPx}px ${style.shadow.dyFactor * fontPx}px ${(style.shadow.blurFactor ?? 0) * fontPx}px ${pick(style.shadow.useAccent, style.shadow.color, "#000", style.shadow.opacity ?? 1)}`,
-    );
+    const at = `${style.shadow.dxFactor * fontPx}px ${style.shadow.dyFactor * fontPx}px`;
+    const color = pick(style.shadow.useAccent, solid(style.shadow.color), "#000", style.shadow.opacity ?? 0.7);
+    // The app paints the moved letters and, behind them, their blur.
+    shadows.push(`${at} 0 ${color}`);
+    if (style.shadow.blurFactor) shadows.push(`${at} ${style.shadow.blurFactor * fontPx}px ${color}`);
   }
   if (shadows.length) text.textShadow = shadows.join(", ");
 
@@ -509,15 +523,10 @@ function previewCss(style: TextStyleTemplate, accent: string, fontPx: number) {
   const bg = style.lineBackground;
   let brush: BrushPaint | null = null;
   if (bg) {
-    const color = pick(bg.useAccent, bg.color, "#000", bg.opacity ?? 1);
+    const color = pick(bg.useAccent, solid(bg.color), "#000", bg.opacity ?? 1);
     box.padding = `${(bg.padVFactor ?? 0.14) * fontPx}px ${(bg.padHFactor ?? 0.22) * fontPx}px`;
-    // Approx app overlayOpticalTextNudgeY (auto ≈ 0.08em when factor omitted).
-    const optical =
-      bg.opticalOffsetFactor == null ? 0.08 : bg.opticalOffsetFactor;
-    if (optical > 0) {
-      text.display = "inline-block";
-      text.transform = `translateY(-${optical * fontPx}px)`;
-    }
+    if (bg.opticalOffsetFactor == null) text.centerInk = true;
+    else text.transform = `translateY(-${bg.opticalOffsetFactor * fontPx}px)`;
     const shadowOpacity = bg.shadowOpacity ?? 0;
     const shadowBlur = Math.min(28, Math.max(2, (bg.shadowBlurFactor ?? 0.12) * fontPx));
     if (bg.shape === "brush") {
@@ -909,6 +918,7 @@ export default function TextTab({ initialCatalog, view }: Props) {
 
   return (
     <div>
+      <link rel="stylesheet" href={OVERLAY_FONTS_CSS_URL} precedence="default" />
       <div style={ui.tabHeader}>
         <div>
           <h1 style={ui.h1}>{view === "templates" ? "텍스트 템플릿" : "텍스트 효과"}</h1>
@@ -1906,11 +1916,13 @@ function CompositionPreview({
   const leftBar = composition.decorations?.find((d) => d.kind === "bar_v" && d.attach === "left");
   const rightBar = composition.decorations?.find((d) => d.kind === "bar_v" && d.attach === "right");
   const chevron = composition.decorations?.find((d) => d.kind === "chevron_down");
+  const card = item.style.lineBackground ? previewCss(item.style, accent, fontPx).box : null;
 
   return (
     <div style={styles.previewStage}>
       <div
         style={{
+          ...card,
           display: "inline-flex",
           flexDirection: "row",
           alignItems: "stretch",
@@ -1979,6 +1991,8 @@ function CompositionPreview({
                   style={{
                     display: "inline-block",
                     fontSize: fs,
+                    fontFamily: overlayFontFamily(slot.preferredFontId ?? item.style.preferredFontId),
+                    fontSynthesis: "style",
                     fontWeight: slot.fontWeight ?? 700,
                     fontStyle: slot.italic ? "italic" : "normal",
                     letterSpacing: `${(slot.letterSpacingEm ?? 0) * fs}px`,
@@ -2124,7 +2138,7 @@ function TextPreview({
             whiteSpace: "pre-wrap",
           }}
         >
-          <span style={{ ...css.text, fontSize: fontPx, lineHeight: 1.35 }}>{text}</span>
+          <GlyphText text={text} textCss={{ ...css.text, lineHeight: 1.35, whiteSpace: "pre-wrap" }} />
         </div>
       </div>
     );
@@ -2172,32 +2186,19 @@ function TextPreview({
               whiteSpace: "pre",
               textAlign: layout.align ?? "center",
               ...(item.style.lineBackground && lineGlyphs.length > 0
-                ? { clipPath: `inset(-20% ${hidden}% -20% -20%)` }
+                ? hidden >= 100
+                  ? { visibility: "hidden" }
+                  : { clipPath: `inset(-20% ${hidden}% -20% -20%)` }
                 : {}),
             };
             return (
               <span key={li} style={lineBox}>
                 {css.brush && <TornPaper paint={css.brush} />}
-                <span
-                  style={{
-                    ...css.text,
-                    position: "relative",
-                    zIndex: 1,
-                    whiteSpace: "pre",
-                  }}
-                >
-                  {lineGlyphs.map((g, i) => (
-                    <span
-                      key={i}
-                      style={{
-                        opacity: opacities[i] ?? (progress >= 1 ? 1 : 0),
-                        visibility: "visible",
-                      }}
-                    >
-                      {g === " " ? "\u00a0" : g}
-                    </span>
-                  ))}
-                </span>
+                <GlyphText
+                  text={line}
+                  textCss={css.text}
+                  styleOf={(i) => ({ opacity: opacities[i] ?? (progress >= 1 ? 1 : 0) })}
+                />
               </span>
             );
           })}
@@ -2222,28 +2223,19 @@ function TextPreview({
       ? Math.max(0, Math.min(100, frame.highlightProgress * 100))
       : null;
 
-  const renderGlyphs = (opts?: { highlight?: boolean }) =>
-    frame.glyphOpacity
-      ? glyphs.map((g, i) =>
-          g === "\n" ? (
-            <br key={i} />
-          ) : (
-            <span
-              key={i}
-              style={{
-                opacity: frame.glyphOpacity![i],
-                display: "inline-block",
-                transform: frame.glyphDy
-                  ? `translateY(${frame.glyphDy[i] ?? 0}px)`
-                  : undefined,
-                color: opts?.highlight ? accent : undefined,
-              }}
-            >
-              {g}
-            </span>
-          ),
-        )
-      : text;
+  const glyphStyle = frame.glyphOpacity
+    ? (i: number): CSSProperties => ({
+        opacity: frame.glyphOpacity![i],
+        transform: frame.glyphDy ? `translateY(${frame.glyphDy[i] ?? 0}px)` : undefined,
+      })
+    : undefined;
+  const { glow } = css.text;
+  const textCss: GlyphCss =
+    glow && frame.glowPulse
+      ? { ...css.text, glow: { ...glow, blur: glow.blur * frame.glowPulse } }
+      : css.text;
+  // Karaoke: the template's own highlight until a text color is picked.
+  const sung = item.style.highlightColor != null ? argb(item.style.highlightColor, accent) : accent;
 
   return (
     <div style={styles.previewStage}>
@@ -2253,63 +2245,52 @@ function TextPreview({
           opacity: frame.layerOpacity,
           transform: layerTransform,
           filter: layerFilter || undefined,
-          whiteSpace: "pre-wrap",
+          whiteSpace: "pre",
           textAlign: layout.align ?? "center",
           position: "relative",
         }}
       >
         {css.brush && <TornPaper paint={css.brush} />}
-        <span
-          style={{
-            ...css.text,
-            position: "relative",
-            zIndex: 1,
-            whiteSpace: "pre-wrap",
-            textShadow:
-              frame.glowPulse && frame.glowPulse > 1
-                ? `0 0 ${fontPx * 0.35 * frame.glowPulse}px currentColor`
-                : undefined,
-          }}
-        >
-          {karaokeClip != null ? (
-            <>
-              <span style={{ position: "relative" }}>{renderGlyphs()}</span>
-              <span
-                aria-hidden
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  color: accent,
-                  clipPath: `inset(-10% ${100 - karaokeClip}% -10% -10%)`,
-                  pointerEvents: "none",
-                }}
-              >
-                {renderGlyphs({ highlight: true })}
-              </span>
-            </>
-          ) : (
-            renderGlyphs()
-          )}
-          {frame.cursorVisible ? (
-            <span style={{ opacity: 1, marginLeft: 2 }}>|</span>
-          ) : null}
-        </span>
+        <GlyphText
+          text={text}
+          textCss={textCss}
+          styleOf={glyphStyle}
+          cursorAt={
+            frame.cursorVisible
+              ? (frame.glyphOpacity ?? glyphs.map(() => 1)).filter((o) => o > 0.01).length
+              : undefined
+          }
+        />
+        {karaokeClip != null ? (
+          <span
+            aria-hidden
+            style={{
+              position: "absolute",
+              inset: 0,
+              zIndex: 2,
+              clipPath: `inset(-10% ${100 - karaokeClip}% -10% -10%)`,
+              pointerEvents: "none",
+            }}
+          >
+            <GlyphText text={text} textCss={{ ...css.text, color: sung, backgroundImage: undefined, strokes: undefined, glow: undefined, textShadow: undefined }} styleOf={glyphStyle} />
+          </span>
+        ) : null}
         {css.mirrorReflection ? (
           <span
             aria-hidden
             style={{
-              ...css.text,
-              display: "block",
+              position: "absolute",
+              left: 0,
+              top: "100%",
               marginTop: fontPx * css.mirrorGapFactor,
               transform: "scaleY(-1)",
-              opacity: 0.35,
-              maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.45), transparent)",
-              WebkitMaskImage:
-                "linear-gradient(to bottom, rgba(0,0,0,0.45), transparent)",
+              // Flipped too: strongest next to the text, gone at the far end.
+              maskImage: "linear-gradient(to top, rgba(0,0,0,0.45), transparent)",
+              WebkitMaskImage: "linear-gradient(to top, rgba(0,0,0,0.45), transparent)",
               pointerEvents: "none",
             }}
           >
-            {text}
+            <GlyphText text={text} textCss={{ ...css.text, strokes: undefined, glow: undefined, textShadow: undefined }} />
           </span>
         ) : null}
       </span>

@@ -5,6 +5,7 @@ import {
   type TextTemplatePackItem,
   type TextStyleTemplate,
 } from "@/lib/catalog";
+import { OLDER_APP_TEMPLATES } from "@/lib/capcut-text-templates";
 import { getSupabaseAdmin, hasSupabaseConfig, storageBucket } from "@/lib/supabase";
 import { TEXT_FX_ENGINE } from "@/lib/text-fx";
 
@@ -194,7 +195,11 @@ export function filterCatalogForFx(
     categories: catalog.categories.map((category) => ({
       ...category,
       items: category.items
-        .filter((item) => !item.fx || (item.fx.engine ?? 1) <= level)
+        .flatMap((item) => {
+          if (!item.fx || (item.fx.engine ?? 1) <= level) return [item];
+          const older = OLDER_APP_TEMPLATES[item.id];
+          return older ? [{ ...older, premium: item.premium, accessTier: item.accessTier }] : [];
+        })
         .map((item) => ({ ...item, style: withExplicitAccent(item.style) })),
     })),
   };

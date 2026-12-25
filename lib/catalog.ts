@@ -83,6 +83,8 @@ export type TextStyleTemplate = {
   label: string;
   fillUseAccent?: boolean;
   fillColor?: number;
+  /** Karaoke: color of the words already sung (omit = the text color). */
+  highlightColor?: number;
   fillContrastOnAccent?: boolean;
   fillGradient?: TextStyleFillGradient;
   strokes?: TextStyleStroke[];
@@ -1001,7 +1003,9 @@ for (const category of PACK_CATEGORIES) {
 // 25: + 50 Text FX templates (engine v1, fx=1 apps only).
 // 26: outline / glow colours say `useAccent: false` (see text-catalog-store);
 // the bump makes installed apps drop their cached copy.
-export const TEXT_CATALOG_SEED_VERSION = 26;
+// 27: Countdown one number at a time (engine 2), karaoke highlight color,
+// split compare line, notification card, boarding pass / postcard placement.
+export const TEXT_CATALOG_SEED_VERSION = 27;
 
 function withDefaultSampleText(item: TextTemplatePackItem): TextTemplatePackItem {
   if (item.sampleText?.trim()) return item;

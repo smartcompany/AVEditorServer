@@ -1921,9 +1921,10 @@ export const FX_TEXT_TEMPLATES: TextTemplatePackItem[] = [
         {
           url: img("ticket"),
           z: "back",
-          width: 1.55,
+          width: 1.9,
           aspect: 0.4,
-          dx: 0.15,
+          // Text stays left of the tear line.
+          dx: 0.75,
           intro: { durationMs: 700, unit: "all", keys: [{ t: 0, dx: 6, rotation: 12, opacity: 0 }, { t: 1, ease: "back" }] },
           outro: { durationMs: 700, unit: "all", keys: [{ t: 0 }, { t: 1, dx: -6, rotation: -10, opacity: 0, ease: "in" }] },
         },
@@ -2000,8 +2001,10 @@ export const FX_TEXT_TEMPLATES: TextTemplatePackItem[] = [
         {
           url: img("postcard"),
           z: "back",
-          width: 1.35,
+          width: 1.55,
           aspect: 0.62,
+          // Stamp and postmark above the first line.
+          dy: -0.35,
           rotation: -3,
           intro: { durationMs: 700, unit: "all", keys: [{ t: 0, sx: 0, rotation: -20, opacity: 0 }, { t: 0.3, opacity: 1 }, { t: 1, ease: "back" }] },
           hold: { periodMs: 3000, rotation: 1.5 },

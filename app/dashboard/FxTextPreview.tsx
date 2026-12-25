@@ -4,12 +4,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import {
   evaluateTextFx,
   fxImageUrls,
+  fxMotionMs,
   fxTiming,
   type FxAnchor,
   type FxFrame,
+  type FxLine,
   type FxParticle,
   type TextFx,
 } from "@/lib/text-fx";
+import { GlyphText, type GlyphCss } from "./GlyphText";
 
 /** Rest between intro and outro in the dashboard loop. */
 const REST_MS = 1500;
@@ -61,13 +64,13 @@ export function FxTextPreview({
   text: string;
   fontPx: number;
   accent: string;
-  textCss: CSSProperties;
+  textCss: GlyphCss;
   boxCss: CSSProperties;
   stageStyle: CSSProperties;
   /** Changing it restarts the loop from the intro. */
   playKey: number;
 }) {
-  const timing = fxTiming(fx, (fx.intro?.durationMs ?? 0) + REST_MS + (fx.outro?.durationMs ?? 0));
+  const timing = fxTiming(fx, fxMotionMs(fx, text) + REST_MS, text);
   const loopMs = timing.spanMs + GAP_MS;
   const [elapsed, setElapsed] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -164,7 +167,6 @@ export function FxTextPreview({
     }
   });
 
-  const graphemes = Array.from(text);
   const blockCx = (geometry?.width ?? 0) / 2;
   const blockCy = (geometry?.height ?? 0) / 2;
   const layer = frame.layer;
@@ -223,20 +225,26 @@ export function FxTextPreview({
             ...boxCss,
             position: "relative",
             zIndex: 3,
-            whiteSpace: "pre-wrap",
+            whiteSpace: "pre",
             textAlign: "center",
             transform: `translate(${layer.dx}px, ${layer.dy}px) rotate(${layer.rotation}rad) scale(${layer.scale * layer.sx}, ${layer.scale * layer.sy})`,
+            visibility: frame.line ? "hidden" : undefined,
             filter: layer.blur > 0.5 ? `blur(${layer.blur}px)` : undefined,
           }}
         >
-          <span style={{ ...textCss, position: "relative", whiteSpace: "pre-wrap" }}>
-            {graphemes.map((g, i) => {
-              if (g === "\n") return <br key={i} />;
+          <GlyphText
+            text={text}
+            textCss={textCss}
+            glyphRef={(i, el) => {
+              glyphRefs.current[i] = el;
+            }}
+            styleOf={(i) => {
               const glyph = frame.glyphs[i];
+              if (!glyph) return undefined;
               let rx = 0;
               let ry = 0;
               const c = geometry?.centers[i];
-              if (glyph && glyph.radial !== 0 && c) {
+              if (glyph.radial !== 0 && c) {
                 const vx = c.x - blockCx;
                 const vy = c.y - blockCy;
                 const len = Math.hypot(vx, vy);
@@ -246,28 +254,17 @@ export function FxTextPreview({
                   ry = (vy / len) * glyph.radial;
                 }
               }
-              return (
-                <span
-                  key={i}
-                  ref={(el) => {
-                    glyphRefs.current[i] = el;
-                  }}
-                  style={{
-                    display: "inline-block",
-                    whiteSpace: "pre",
-                    opacity: glyph?.opacity ?? 1,
-                    transformOrigin: "50% 50%",
-                    transform: glyph
-                      ? `translate(${glyph.dx + rx}px, ${glyph.dy + ry}px) rotate(${glyph.rotation}rad) scale(${glyph.scale * glyph.sx}, ${glyph.scale * glyph.sy})`
-                      : undefined,
-                  }}
-                >
-                  {g === " " ? "\u00a0" : g}
-                </span>
-              );
-            })}
-          </span>
+              return {
+                opacity: glyph.opacity,
+                transformOrigin: "50% 50%",
+                transform: `translate(${glyph.dx + rx}px, ${glyph.dy + ry}px) rotate(${glyph.rotation}rad) scale(${glyph.scale * glyph.sx}, ${glyph.scale * glyph.sy})`,
+              };
+            }}
+          />
         </span>
+        {frame.line && geometry ? (
+          <FxLineText line={frame.line} geometry={geometry} textCss={textCss} fontPx={fontPx} />
+        ) : null}
         <canvas
           ref={frontRef}
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", zIndex: 5, pointerEvents: "none" }}
@@ -305,6 +302,49 @@ export function FxTextPreview({
         </label>
       </div>
     </div>
+  );
+}
+
+/** The one line on screen, big in the middle of the text block. */
+function FxLineText({
+  line,
+  geometry,
+  textCss,
+  fontPx,
+}: {
+  line: FxLine;
+  geometry: Geometry;
+  textCss: GlyphCss;
+  fontPx: number;
+}) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [size, setSize] = useState({ w: fontPx, h: fontPx });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setSize({ w: Math.max(1, el.offsetWidth), h: Math.max(1, el.offsetHeight) });
+  }, [line.text, fontPx, textCss]);
+  // Same limits as the app: no taller than the block, long lines not much
+  // wider than they already are in it.
+  const fit = Math.min(
+    line.size,
+    Math.max(1, geometry.height / size.h),
+    Math.max(1, Math.max(geometry.width, geometry.height * 1.2) / size.w),
+  );
+  return (
+    <span
+      ref={ref}
+      style={{
+        position: "absolute",
+        zIndex: 3,
+        whiteSpace: "pre",
+        left: geometry.left + geometry.width / 2 - size.w / 2,
+        top: geometry.top + geometry.height / 2 - size.h / 2,
+        opacity: line.opacity,
+        transform: `translate(${line.dx}px, ${line.dy}px) rotate(${line.rotation}rad) scale(${fit * line.scaleX}, ${fit * line.scaleY})`,
+      }}
+    >
+      <GlyphText text={line.text} textCss={line.color ? { ...textCss, color: line.color } : textCss} />
+    </span>
   );
 }
 
