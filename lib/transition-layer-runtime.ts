@@ -110,6 +110,14 @@ function applyProperty(
   }
 }
 
+const HELD_BEFORE_START = new Set<string>([
+  "scale",
+  "rotation",
+  "translateX",
+  "translateY",
+  "blur",
+]);
+
 /** Mirrors Flutter `evaluateTransitionLayers` for dashboard preview. */
 export function evaluateTransitionLayers(
   layers: TransitionLayerDto[],
@@ -127,6 +135,23 @@ export function evaluateTransitionLayers(
   const hasOpacity = frameLayers.some((l) => l.property === "opacity");
   let aOpacitySet = false;
   let bOpacitySet = false;
+
+  // The incoming clip can already show before one of its moves starts; it
+  // waits at that move's first value instead of flashing full size.
+  const written = new Set<string>();
+  for (const layer of frameLayers) {
+    const target = layer.target ?? "A";
+    if (target === "A" || written.has(layer.property)) continue;
+    written.add(layer.property);
+    if (target !== "B" || progress >= Math.min(1, Math.max(0, layer.start ?? 0))) continue;
+    if (!HELD_BEFORE_START.has(layer.property)) continue;
+    b = applyProperty(b, layer, resolveEndpoint(layer.from, layer, parameters));
+  }
+  // Only a side with no opacity layer at all mirrors the other.
+  const authorsOpacity = (side: "A" | "B") =>
+    frameLayers.some(
+      (l) => l.property === "opacity" && ["both", side].includes(l.target ?? "A"),
+    );
 
   for (const layer of frameLayers) {
     const windowStart = Math.min(1, Math.max(0, layer.start ?? 0));
@@ -173,12 +198,12 @@ export function evaluateTransitionLayers(
       a = { ...a, opacity: 1 - progress };
       b = { ...b, opacity: progress };
     }
-  } else if (aOpacitySet && !bOpacitySet) {
+  } else if (aOpacitySet && !authorsOpacity("B")) {
     b = {
       ...b,
       opacity: Math.min(1, Math.max(0, 1 - a.opacity)),
     };
-  } else if (bOpacitySet && !aOpacitySet) {
+  } else if (bOpacitySet && !authorsOpacity("A")) {
     a = {
       ...a,
       opacity: Math.min(1, Math.max(0, 1 - b.opacity)),
@@ -276,6 +301,12 @@ export function evaluateGridCell(
     evaluation = applyLayerOnto(evaluation, layer, cellT, parameters);
   }
   return evaluation;
+}
+
+/** Grid gaps open from 0 and close again (Flutter `gridGapOpening`). */
+export function gridGapOpening(t: number): number {
+  const x = Math.min(1, Math.max(0, Math.min(t, 1 - t) / 0.2));
+  return x * x * (3 - 2 * x);
 }
 
 export function gridLayout(layers: TransitionLayerDto[]): {

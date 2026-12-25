@@ -10,6 +10,7 @@ import {
   evaluateTransitionLayers,
   aShouldPaintOnTop,
   evaluateGridCell,
+  gridGapOpening,
   gridLayout,
   layerUsesCellPaint,
   poseToCss,
@@ -49,7 +50,8 @@ function GridStage({
   parameters: Record<string, number>;
 }) {
   const layout = gridLayout(layers);
-  const { columns, rows, gap } = layout;
+  const { columns, rows } = layout;
+  const gap = layout.gap * gridGapOpening(t);
   const cellLayers = layers.some((layer) => layer.grid)
     ? layers.filter((layer) => layer.grid)
     : layers.filter((layer) => layer.property === "rotationY");
