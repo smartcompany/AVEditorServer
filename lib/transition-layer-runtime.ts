@@ -533,6 +533,7 @@ export function rippleField(
  * same frame (no slide, wipe, flip, ripple or grid).
  */
 export function layersOverlap(layers: TransitionLayerDto[] = []): boolean {
+  if (topSpinsPastFade(layers)) return false;
   return !layers.some(
     (l) =>
       Boolean(l.grid) ||
@@ -541,6 +542,33 @@ export function layersOverlap(layers: TransitionLayerDto[] = []): boolean {
       l.property === "wipe" ||
       l.property === "rotationY" ||
       l.property === "ripple",
+  );
+}
+
+/**
+ * The top clip still turns after the clip under it has faded out. It does not
+ * cover the frame then, so the faded clip must really be gone.
+ */
+function topSpinsPastFade(layers: TransitionLayerDto[]): boolean {
+  const target = (l: TransitionLayerDto) => l.target ?? "A";
+  const top = layers.map(target).filter((t) => t !== "both").at(-1);
+  if (!top) return false;
+  const fade = layers
+    .filter(
+      (l) =>
+        l.property === "opacity" &&
+        target(l) !== top &&
+        target(l) !== "both" &&
+        l.to <= 0,
+    )
+    .at(-1);
+  if (!fade) return false;
+  return layers.some(
+    (l) =>
+      l.property === "rotation" &&
+      target(l) === top &&
+      l.from !== l.to &&
+      (l.end ?? 1) > (fade.end ?? 1),
   );
 }
 

@@ -285,7 +285,11 @@ export default function AnalyticsTab({ mode }: Props) {
           <Card label="광고로 잠금 해제" value={adOk} sub={`${inst("ad_unlock_success")}명 · 실패/스킵 ${adFail}`} />
           <Card label="Pro 선택 화면 노출" value={sheet} sub={`${inst("premium_sheet_shown")}명`} />
           <Card label="페이월 열림" value={paywall} sub={`${inst("paywall_open")}명`} />
-          <Card label="구매 취소 / 실패" value={ev("purchase_cancelled") + ev("purchase_failed")} sub={`취소 ${ev("purchase_cancelled")} · 실패 ${ev("purchase_failed")}`} />
+          <Card
+            label="결제 창 닫음 / 실패"
+            value={ev("purchase_cancelled") + ev("purchase_failed")}
+            sub={`닫음 ${ev("purchase_cancelled")}회 (${inst("purchase_cancelled")}명) · 실패 ${ev("purchase_failed")}회 (${inst("purchase_failed")}명)`}
+          />
           <Card label="구매 복원" value={ev("restore_success")} sub="restore_success" />
         </div>
 
