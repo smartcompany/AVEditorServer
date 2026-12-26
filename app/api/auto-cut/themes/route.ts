@@ -1,16 +1,23 @@
 import { getAutoCutThemes, putAutoCutThemes } from "@/lib/auto-cut-theme-store";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
+import { VIDEO_EFFECTS, VIDEO_EFFECTS_VERSION, VIDEO_LOOKS } from "@/lib/video-effects";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-/** GET — auto-cut themes for the app, without the hidden ones. */
+/** GET — auto-cut themes for the app, without the hidden ones, and the effects and looks. */
 export async function GET() {
   try {
     const catalog = await getAutoCutThemes();
     return Response.json(
-      { version: catalog.version, items: catalog.items.filter((item) => !item.hidden) },
+      {
+        // Both numbers only ever go up, so the sum changes when either does.
+        version: catalog.version + VIDEO_EFFECTS_VERSION,
+        items: catalog.items.filter((item) => !item.hidden),
+        looks: VIDEO_LOOKS,
+        effects: VIDEO_EFFECTS,
+      },
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );
   } catch (error) {

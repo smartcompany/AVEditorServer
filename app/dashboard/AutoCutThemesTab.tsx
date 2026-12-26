@@ -10,6 +10,7 @@ import {
   type AutoCutThemeCatalog,
   type AutoCutThemeItem,
 } from "@/lib/auto-cut-themes";
+import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
 import { SortableList, reorderById } from "./SortableList";
 import { ui } from "./ui";
 
@@ -295,6 +296,40 @@ function Editor({
                   />
                 </div>
               )}
+
+              <h3 style={ui.h3}>색감과 동영상 효과</h3>
+              <div style={ui.fieldGrid}>
+                <label style={ui.fieldLabel}>
+                  색감
+                  <select
+                    value={selected.lookId ?? ""}
+                    onChange={(e) => patch({ lookId: e.target.value || undefined })}
+                    style={ui.input}
+                  >
+                    <option value="">없음</option>
+                    {VIDEO_LOOKS.map((look) => (
+                      <option key={look.id} value={look.id}>
+                        {look.titles.ko}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={ui.fieldLabel}>
+                  동영상 효과
+                  <select
+                    value={selected.effectId ?? ""}
+                    onChange={(e) => patch({ effectId: e.target.value || undefined })}
+                    style={ui.input}
+                  >
+                    <option value="">없음</option>
+                    {VIDEO_EFFECTS.map((effect) => (
+                      <option key={effect.id} value={effect.id}>
+                        {effect.titles.ko}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               <h3 style={ui.h3}>전환 효과 (누른 순서대로 돌아가며 사용)</h3>
               <div style={styles.chips}>

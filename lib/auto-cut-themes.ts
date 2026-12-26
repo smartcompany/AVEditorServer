@@ -5,6 +5,8 @@
  * takes for a new theme to show up in the app.
  */
 
+import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
+
 export const THEME_LANGUAGES = ["ko", "en", "ja", "zh"] as const;
 export type ThemeLanguage = (typeof THEME_LANGUAGES)[number];
 
@@ -32,6 +34,9 @@ export type AutoCutThemeItem = {
    * App versions without it ignore this.
    */
   repeatToMs?: number;
+  /** Colour look and effect that come with it (lib/video-effects.ts). Absent = none. */
+  lookId?: string;
+  effectId?: string;
   /** Kept on the dashboard but not sent to the app. */
   hidden?: boolean;
 };
@@ -58,6 +63,9 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["slowpush", "crosszoom", "slidefadeleft", "softzoom"],
       transitionMs: 450,
       transitionEvery: 1,
+      lookId: "clear",
+      effectId: "light_leak",
+      repeatToMs: 15000,
     },
     {
       id: "daily",
@@ -69,6 +77,9 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["dissolve", "crossblur", "filmfade"],
       transitionMs: 600,
       transitionEvery: 1,
+      lookId: "warm_film",
+      effectId: "bokeh",
+      repeatToMs: 15000,
     },
     {
       id: "upbeat",
@@ -80,6 +91,8 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["whipleft", "punch", "zoomin", "whipup"],
       transitionMs: 300,
       transitionEvery: 2,
+      lookId: "vivid",
+      effectId: "confetti",
       repeatToMs: 15000,
     },
     {
@@ -92,6 +105,9 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["fadeblack", "filmfade", "slowpush"],
       transitionMs: 800,
       transitionEvery: 1,
+      lookId: "movie",
+      effectId: "golden_dust",
+      repeatToMs: 15000,
     },
     {
       id: "romantic",
@@ -103,6 +119,9 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["dreamblur", "dissolve", "softzoom"],
       transitionMs: 700,
       transitionEvery: 1,
+      lookId: "rosy",
+      effectId: "hearts",
+      repeatToMs: 15000,
     },
     {
       id: "nature",
@@ -114,6 +133,9 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["softripple", "dissolve", "slidefadeup"],
       transitionMs: 700,
       transitionEvery: 1,
+      lookId: "fresh_green",
+      effectId: "fireflies",
+      repeatToMs: 15000,
     },
     {
       id: "party",
@@ -125,6 +147,8 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["elasticpop", "bounce", "flash", "zoomout"],
       transitionMs: 350,
       transitionEvery: 2,
+      lookId: "vivid",
+      effectId: "gold_glitter",
       repeatToMs: 15000,
     },
     {
@@ -137,10 +161,13 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["slideup", "circleopen", "softzoom"],
       transitionMs: 400,
       transitionEvery: 1,
+      lookId: "tasty",
+      effectId: "light_leak",
+      repeatToMs: 15000,
     },
     {
       id: "sports",
-      titles: { ko: "스포츠 하이라이트", en: "Sports reel", ja: "スポーツ名場面", zh: "运动高光" },
+      titles: { ko: "스포츠 명장면", en: "Sports reel", ja: "スポーツ名場面", zh: "运动高光" },
       emoji: "🏆",
       colors: ["#26C6DA", "#00607A"],
       musicGenre: "sports",
@@ -148,6 +175,8 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["whipleft", "flash", "whipright", "punch"],
       transitionMs: 250,
       transitionEvery: 2,
+      lookId: "vivid",
+      effectId: "neon_lights",
       repeatToMs: 15000,
     },
     {
@@ -160,6 +189,9 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["vblinds", "coverleft", "revealright", "blinds"],
       transitionMs: 400,
       transitionEvery: 1,
+      lookId: "warm_film",
+      effectId: "silver_sparkle",
+      repeatToMs: 15000,
     },
     {
       id: "street",
@@ -171,6 +203,8 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["quickflip", "shutter", "whipdown", "blackout"],
       transitionMs: 300,
       transitionEvery: 2,
+      lookId: "city_night",
+      effectId: "neon_lights",
       repeatToMs: 15000,
     },
     {
@@ -183,6 +217,9 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["bounce", "circleopen", "popin", "swirlin"],
       transitionMs: 450,
       transitionEvery: 1,
+      lookId: "bright",
+      effectId: "bubbles",
+      repeatToMs: 15000,
     },
   ],
 };
@@ -232,6 +269,15 @@ export function autoCutThemeProblem(items: AutoCutThemeItem[]): string | null {
     }
     if (item.repeatToMs !== undefined && !inRange(item.repeatToMs, REPEAT_TO_MS_RANGE)) {
       return `${name}: 반복해서 채울 길이는 ${REPEAT_TO_MS_RANGE.min}~${REPEAT_TO_MS_RANGE.max}ms로 넣어 주세요.`;
+    }
+    if (item.lookId !== undefined && !VIDEO_LOOKS.some((look) => look.id === item.lookId)) {
+      return `${name}: 색감을 다시 골라 주세요.`;
+    }
+    if (
+      item.effectId !== undefined &&
+      !VIDEO_EFFECTS.some((effect) => effect.id === item.effectId)
+    ) {
+      return `${name}: 동영상 효과를 다시 골라 주세요.`;
     }
   }
   return null;
