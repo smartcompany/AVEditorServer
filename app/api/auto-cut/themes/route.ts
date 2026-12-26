@@ -1,5 +1,6 @@
 import { getAutoCutThemes, putAutoCutThemes } from "@/lib/auto-cut-theme-store";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
+import { getEffectTiers } from "@/lib/effect-tier-store";
 import { VIDEO_EFFECTS, VIDEO_EFFECTS_VERSION, VIDEO_LOOKS } from "@/lib/video-effects";
 
 export const runtime = "nodejs";
@@ -9,14 +10,17 @@ export const revalidate = 0;
 /** GET — auto-cut themes for the app, without the hidden ones, and the effects and looks. */
 export async function GET() {
   try {
-    const catalog = await getAutoCutThemes();
+    const [catalog, { version, tiers }] = await Promise.all([
+      getAutoCutThemes(),
+      getEffectTiers(),
+    ]);
     return Response.json(
       {
-        // Both numbers only ever go up, so the sum changes when either does.
-        version: catalog.version + VIDEO_EFFECTS_VERSION,
+        // These numbers only ever go up, so the sum changes when any does.
+        version: catalog.version + VIDEO_EFFECTS_VERSION + version,
         items: catalog.items.filter((item) => !item.hidden),
         looks: VIDEO_LOOKS,
-        effects: VIDEO_EFFECTS,
+        effects: VIDEO_EFFECTS.map((effect) => ({ ...effect, accessTier: tiers[effect.id] })),
       },
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );

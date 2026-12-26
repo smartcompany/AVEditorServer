@@ -12,14 +12,17 @@
 export const VIDEO_EFFECTS_VERSION = 1;
 
 /**
- * Plan an item needs; absent = free. Paid ones carry a badge in the app and,
- * like paid transitions, ask for an ad or the plan when saving. App versions
- * from before this field give them away for free.
+ * Plan an effect needs, set on the dashboard; free ones are not listed. Paid
+ * ones carry a badge in the app and, like paid transitions, ask for an ad or
+ * the plan when saving, also when an auto-cut theme brought them.
+ * Videos made while an effect was free keep it for free.
  *
- * Auto-cut themes only use free ones, so an item in use there cannot become
- * paid. Videos made while an item was free keep it for free.
+ * App versions from before this treat every effect as free.
  */
-export type PaidTier = "plus";
+export type PaidTier = "plus" | "pro";
+export const TIER_LABELS: Record<PaidTier, string> = { plus: "Plus", pro: "Pro" };
+export type EffectTiers = Record<string, PaidTier>;
+export type SavedEffectTiers = { version: number; tiers: EffectTiers };
 
 type Titles = { ko: string; en: string; ja: string; zh: string };
 
@@ -54,7 +57,6 @@ export type VideoEffectItem = {
   /** 1000–10000. The export draws one loop, so shorter is quicker. */
   loopMs: number;
   layers: EffectLayer[];
-  accessTier?: PaidTier;
 };
 
 export type VideoLookItem = {
@@ -62,7 +64,6 @@ export type VideoLookItem = {
   titles: Titles;
   /** 4×5 colour matrix, offsets 0–255. */
   matrix: number[];
-  accessTier?: PaidTier;
 };
 
 const STILL = { drift: [0, 0] as [number, number], sway: 0, spin: 0 };

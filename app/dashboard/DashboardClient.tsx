@@ -6,6 +6,7 @@ import type { BackgroundCatalog } from "@/lib/backgrounds";
 import type { TextTemplatePackCatalog } from "@/lib/catalog";
 import type { PlansConfig } from "@/lib/plans-config";
 import type { TransitionCatalogDto } from "@/lib/transitions";
+import type { EffectTiers } from "@/lib/video-effects";
 import AnalyticsTab from "./AnalyticsTab";
 import AutoCutThemesTab, { type ThemeChoice } from "./AutoCutThemesTab";
 import CreditsTab from "./CreditsTab";
@@ -42,6 +43,8 @@ type Props = {
   initialBackgrounds: BackgroundCatalog;
   initialPlans: PlansConfig;
   initialAutoCutThemes: AutoCutThemeCatalog | null;
+  /** Null when the saved plans could not be read. */
+  initialEffectTiers: EffectTiers | null;
   musicGenres: ThemeChoice[];
   freeTransitions: ThemeChoice[];
 };
@@ -52,10 +55,14 @@ export default function DashboardClient({
   initialBackgrounds,
   initialPlans,
   initialAutoCutThemes,
+  initialEffectTiers,
   musicGenres,
   freeTransitions,
 }: Props) {
   const [tab, setTab] = useState<TabId>("transitions");
+  const [savedTiers, setSavedTiers] = useState(initialEffectTiers);
+  // Kept here so unsaved changes survive tab switches.
+  const [tiers, setTiers] = useState(initialEffectTiers);
 
   useEffect(() => {
     try {
@@ -125,12 +132,24 @@ export default function DashboardClient({
           genres={musicGenres}
           transitions={freeTransitions}
           transitionItems={initialTransitions.items}
+          effectTiers={savedTiers ?? {}}
         />
       </div>
       <div style={{ display: tab === "plans" ? "block" : "none" }}>
         <PlansTab initialConfig={initialPlans} />
       </div>
-      {tab === "looksEffects" && <LooksEffectsTab themes={initialAutoCutThemes?.items ?? null} />}
+      {tab === "looksEffects" && (
+        <LooksEffectsTab
+          themes={initialAutoCutThemes?.items ?? null}
+          saved={savedTiers}
+          tiers={tiers}
+          onChange={setTiers}
+          onSaved={(next) => {
+            setSavedTiers(next);
+            setTiers(next);
+          }}
+        />
+      )}
       {tab === "push" && <PushTab />}
       {tab === "subscriptions" && <SubscriptionsTab />}
       {tab === "revenue" && <AnalyticsTab mode="revenue" />}

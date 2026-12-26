@@ -3,7 +3,7 @@ import {
   autoCutThemeProblem,
   type AutoCutThemeCatalog,
 } from "@/lib/auto-cut-themes";
-import { getSupabaseAdmin, hasSupabaseConfig, storageBucket } from "@/lib/supabase";
+import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
 
 const OBJECT_KEY = "auto-cut/themes.json";
 
@@ -21,26 +21,13 @@ function isCatalogShape(value: unknown): value is AutoCutThemeCatalog {
  * phones swap their good copy for it.
  */
 export async function getAutoCutThemes(): Promise<AutoCutThemeCatalog> {
-  if (!hasSupabaseConfig()) return AUTO_CUT_THEME_SEED;
-  const url = process.env.SUPABASE_URL?.trim() ?? "";
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
-  const res = await fetch(
-    `${url}/storage/v1/object/${storageBucket()}/${OBJECT_KEY}?cb=${Date.now()}`,
-    { headers: { Authorization: `Bearer ${key}`, apikey: key }, cache: "no-store" },
-  );
-  if (!res.ok) {
-    const detail = await res.text();
-    // Storage answers a missing object with HTTP 400 and "404" in the body.
-    if (res.status === 404 || /not_found|"404"/i.test(detail)) return AUTO_CUT_THEME_SEED;
-    throw new Error(`Auto-cut themes read failed: HTTP ${res.status}`);
-  }
-  const parsed: unknown = await res.json();
-  if (!isCatalogShape(parsed)) throw new Error("Auto-cut themes file is damaged");
-  return parsed;
+  const saved = await readStoredJson(OBJECT_KEY);
+  if (saved === null) return AUTO_CUT_THEME_SEED;
+  if (!isCatalogShape(saved)) throw new Error("Auto-cut themes file is damaged");
+  return saved;
 }
 
 export async function putAutoCutThemes(value: unknown): Promise<AutoCutThemeCatalog> {
-  if (!hasSupabaseConfig()) throw new Error("Supabase is not configured");
   if (!isCatalogShape(value)) throw new Error("version과 items가 필요해요.");
   const problem = autoCutThemeProblem(value.items);
   if (problem) throw new Error(problem);
@@ -51,13 +38,6 @@ export async function putAutoCutThemes(value: unknown): Promise<AutoCutThemeCata
     version: Math.max(current.version, AUTO_CUT_THEME_SEED.version) + 1,
     items: value.items,
   };
-  const { error } = await getSupabaseAdmin()
-    .storage.from(storageBucket())
-    .upload(OBJECT_KEY, `${JSON.stringify(next, null, 2)}\n`, {
-      contentType: "application/json; charset=utf-8",
-      upsert: true,
-      cacheControl: "0",
-    });
-  if (error) throw new Error(`Storage upload failed: ${error.message}`);
+  await writeStoredJson(OBJECT_KEY, next);
   return next;
 }

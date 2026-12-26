@@ -10,8 +10,6 @@ import {
   type PreviewClip,
 } from "@/lib/auto-cut-preview";
 import {
-  FREE_EFFECTS,
-  FREE_LOOKS,
   autoCutThemeProblem,
   type AutoCutThemeItem,
 } from "@/lib/auto-cut-themes";
@@ -19,6 +17,7 @@ import type { MusicTrackDto } from "@/lib/music";
 import { TransitionPainter } from "@/lib/transition-canvas";
 import type { TransitionItemDto } from "@/lib/transitions";
 import { paintVideoEffect } from "@/lib/video-effect-canvas";
+import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
 import { LookFilter, SAMPLE_VIDEO } from "./LookFilter";
 import { ui } from "./ui";
 
@@ -74,8 +73,10 @@ export default function AutoCutPreview({
     [theme, problem, video, beats, seed],
   );
   const length = planLength(clips);
-  const look = FREE_LOOKS.find((item) => item.id === theme.lookId);
-  const effect = FREE_EFFECTS.find((item) => item.id === theme.effectId);
+  const look = VIDEO_LOOKS.find((item) => item.id === theme.lookId);
+  const effect = VIDEO_EFFECTS.find(
+    (item) => item.id === theme.effectId,
+  );
 
   const draw = useCallback(
     (at: number, running: boolean) => {

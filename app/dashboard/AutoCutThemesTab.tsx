@@ -3,8 +3,6 @@
 import { useState, type CSSProperties } from "react";
 import {
   CLIP_MS_RANGE,
-  FREE_EFFECTS,
-  FREE_LOOKS,
   REPEAT_TO_MS_RANGE,
   THEME_LANGUAGES,
   TRANSITION_MS_RANGE,
@@ -13,6 +11,7 @@ import {
   type AutoCutThemeItem,
 } from "@/lib/auto-cut-themes";
 import type { TransitionItemDto } from "@/lib/transitions";
+import { VIDEO_EFFECTS, VIDEO_LOOKS, TIER_LABELS, type EffectTiers } from "@/lib/video-effects";
 import AutoCutPreview from "./AutoCutPreview";
 import { SortableList, reorderById } from "./SortableList";
 import { ui } from "./ui";
@@ -27,6 +26,8 @@ type Props = {
   transitions: ThemeChoice[];
   /** How each transition moves, for the preview. */
   transitionItems: TransitionItemDto[];
+  /** Saved plans of the effects: saving a cut with a paid one asks for the plan or an ad. */
+  effectTiers: EffectTiers;
 };
 
 const LANGUAGE_LABELS = { ko: "한국어", en: "영어", ja: "일본어", zh: "중국어" } as const;
@@ -47,6 +48,7 @@ function Editor({
   genres,
   transitions,
   transitionItems,
+  effectTiers,
 }: Props & { initialCatalog: AutoCutThemeCatalog }) {
   const [catalog, setCatalog] = useState(initialCatalog);
   const [selectedId, setSelectedId] = useState(initialCatalog.items[0]?.id);
@@ -201,7 +203,10 @@ function Editor({
                 </div>
               </div>
 
-              <AutoCutPreview theme={selected} transitions={transitionItems} />
+              <AutoCutPreview
+                theme={selected}
+                transitions={transitionItems}
+              />
 
               <h3 style={ui.h3}>이름</h3>
               <div style={ui.fieldGrid}>
@@ -315,7 +320,7 @@ function Editor({
                     style={ui.input}
                   >
                     <option value="">없음</option>
-                    {FREE_LOOKS.map((look) => (
+                    {VIDEO_LOOKS.map((look) => (
                       <option key={look.id} value={look.id}>
                         {look.titles.ko}
                       </option>
@@ -330,16 +335,21 @@ function Editor({
                     style={ui.input}
                   >
                     <option value="">없음</option>
-                    {FREE_EFFECTS.map((effect) => (
+                    {VIDEO_EFFECTS.map((effect) => (
                       <option key={effect.id} value={effect.id}>
                         {effect.titles.ko}
+                        {effectTiers[effect.id] ? ` (${TIER_LABELS[effectTiers[effect.id]]})` : ""}
                       </option>
                     ))}
                   </select>
                 </label>
               </div>
 
-              <p style={ui.muted}>자동 컷에는 무료 색감과 효과만 쓸 수 있어요.</p>
+              {selected.effectId && effectTiers[selected.effectId] && (
+                <p style={ui.muted}>
+                  유료 효과예요. 앱에서 이 테마로 만든 영상을 저장할 때 구독이나 광고 안내가 나와요.
+                </p>
+              )}
 
               <h3 style={ui.h3}>전환 효과 (누른 순서대로 돌아가며 사용)</h3>
               <div style={styles.chips}>
