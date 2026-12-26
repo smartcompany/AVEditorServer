@@ -29,7 +29,7 @@ async function call(url: string, method: string, body?: unknown) {
   return json;
 }
 
-/** Notices shown behind the bell on the app's home screen. */
+/** Notices on the notice board opened from the app's home screen. */
 export default function NoticesTab() {
   const [notices, setNotices] = useState<Notice[] | null>(null);
   const [view, setView] = useState<View>("list");
@@ -80,13 +80,10 @@ export default function NoticesTab() {
   };
 
   const push = (notice: Notice) => {
-    if (
-      !window.confirm(
-        `"${titleOf(notice)}" 공지를 사용자에게 푸시로 보낼까요? 한 번만 보낼 수 있고 되돌릴 수 없습니다.`,
-      )
-    ) {
-      return;
-    }
+    const question = notice.pushedAt
+      ? `"${titleOf(notice)}" 공지는 ${when(notice.pushedAt)}에 이미 푸시를 보냈습니다. 같은 사용자들에게 한 번 더 보낼까요? 되돌릴 수 없습니다.`
+      : `"${titleOf(notice)}" 공지를 사용자에게 푸시로 보낼까요? 되돌릴 수 없습니다.`;
+    if (!window.confirm(question)) return;
     void run(async () => {
       const sent = (await call("/api/notices/push", "POST", { id: notice.id })) as {
         success: number;
@@ -132,7 +129,7 @@ export default function NoticesTab() {
         <div>
           <h2 style={ui.h1}>공지</h2>
           <p style={ui.sub}>
-            앱 첫 화면의 종 버튼에 그대로 보입니다. 새 공지를 공개하면 버튼에 빨간 점이 붙습니다.
+            앱 첫 화면의 공지 버튼을 누르면 보입니다. 새 공지를 공개하면 버튼에 빨간 점이 붙습니다.
           </p>
         </div>
         <div style={ui.actions}>
@@ -263,7 +260,7 @@ export default function NoticesTab() {
   );
 }
 
-/** Beside the title: the button to push a published notice, or that it went out. */
+/** Beside the title: whether a push went out, and the button to send one (again). */
 function PushState({
   notice,
   busy,
@@ -273,23 +270,24 @@ function PushState({
   busy: boolean;
   onPush: (notice: Notice) => void;
 }) {
-  if (notice.pushedAt) {
-    return (
-      <span style={styles.pushed} title={when(notice.pushedAt)}>
-        푸시 보냄
-      </span>
-    );
-  }
-  if (!notice.publishedAt) return null;
   return (
-    <button
-      type="button"
-      style={{ ...ui.btnTiny, flexShrink: 0 }}
-      disabled={busy}
-      onClick={() => onPush(notice)}
-    >
-      푸시 보내기
-    </button>
+    <>
+      {notice.pushedAt && (
+        <span style={styles.pushed} title={`마지막 발송 ${when(notice.pushedAt)}`}>
+          푸시 보냄
+        </span>
+      )}
+      {notice.publishedAt && (
+        <button
+          type="button"
+          style={{ ...ui.btnTiny, flexShrink: 0 }}
+          disabled={busy}
+          onClick={() => onPush(notice)}
+        >
+          {notice.pushedAt ? "다시 보내기" : "푸시 보내기"}
+        </button>
+      )}
+    </>
   );
 }
 
