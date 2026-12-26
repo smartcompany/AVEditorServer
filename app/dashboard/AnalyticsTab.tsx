@@ -21,6 +21,9 @@ type Usage = {
   ratio: UsageRow[];
   speed: UsageRow[];
   music: UsageRow[];
+  effects: UsageRow[];
+  looks: UsageRow[];
+  autoCut: UsageRow[];
   exportsWithLists: number;
   exportsTotal: number;
   withStickers: number;
@@ -273,7 +276,8 @@ export default function AnalyticsTab({ mode }: Props) {
     const purchases = ev("purchase_success");
     const adOk = ev("ad_unlock_success");
     const adFail = ev("ad_unlock_failed");
-    const choiceMax = Math.max(choicePro, choiceAd, choiceStrip, 1);
+    const choiceClose = ev("premium_choice_close");
+    const choiceMax = Math.max(choicePro, choiceAd, choiceStrip, choiceClose, 1);
 
     return (
       <div>
@@ -289,7 +293,12 @@ export default function AnalyticsTab({ mode }: Props) {
             value={ev("purchase_cancelled") + ev("purchase_failed")}
             sub={`닫음 ${ev("purchase_cancelled")}회 (${inst("purchase_cancelled")}명) · 실패 ${ev("purchase_failed")}회 (${inst("purchase_failed")}명)`}
           />
-          <Card label="구매 복원" value={ev("restore_success")} sub="restore_success" />
+          <Card label="구매 복원" value={ev("restore_success")} sub={`${inst("restore_success")}명 · 실패 ${ev("restore_failed")}회 (${inst("restore_failed")}명)`} />
+          <Card
+            label="구독 확인 실패"
+            value={ev("plan_check_failed") + ev("plan_verify_failed")}
+            sub={`상태 확인 ${ev("plan_check_failed")}회 (${inst("plan_check_failed")}명) · 영수증 확인 ${ev("plan_verify_failed")}회 (${inst("plan_verify_failed")}명)`}
+          />
         </div>
 
         <div style={ui.panel}>
@@ -298,6 +307,7 @@ export default function AnalyticsTab({ mode }: Props) {
             ["Pro로 저장 (구독 화면으로)", choicePro, "#ff6b6b"],
             ["광고 보고 이번만 저장", choiceAd, "#4cc9f0"],
             ["Pro 효과 빼고 저장", choiceStrip, "#8b93a7"],
+            ["고르지 않고 닫음", choiceClose, "#5a6275"],
           ].map(([label, value, color]) => (
             <div key={label as string} style={{ marginBottom: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
@@ -509,6 +519,15 @@ function UsagePanels({ usage }: { usage: Usage }) {
       <div style={{ ...ui.split, gridTemplateColumns: "1fr 1fr", marginTop: 16 }}>
         <UsageTable title="전환 효과" rows={usage.transitions} />
         <UsageTable title="텍스트 효과·템플릿" rows={usage.text} />
+      </div>
+      <div style={{ ...ui.split, gridTemplateColumns: "1fr 1fr 1fr", marginTop: 16 }}>
+        <UsageTable
+          title="자동 컷 테마"
+          rows={usage.autoCut}
+          note="처음 보여 준 테마도 눌러 봄에 들어가요. 영상에 넣음은 다음 앱 버전부터 남아요."
+        />
+        <UsageTable title="동영상 효과" rows={usage.effects} />
+        <UsageTable title="색감" rows={usage.looks} />
       </div>
       <div style={{ ...ui.split, gridTemplateColumns: "1fr 1fr 1fr", marginTop: 16 }}>
         <UsageTable title="화면 비율" rows={usage.ratio} labels={RATIO_LABELS} />

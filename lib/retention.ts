@@ -302,12 +302,19 @@ export function buildRetention(
       case "error_shown":
       case "export_failed":
       case "youtube_upload_failed":
+      case "youtube_thumbnail_failed":
+      case "auto_cut_failed":
+      case "auto_cut_themes_failed":
+      case "purchase_failed":
+      case "restore_failed":
+      case "plan_check_failed":
+      case "plan_verify_failed":
       case "tiktok_post_failed":
       case "editor_load_failed":
       case "media_pick_failed":
       case "project_create_failed":
       case "auto_captions_failed": {
-        const detail = str(props.error) ?? str(props.reason) ?? "";
+        const detail = [str(props.reason), str(props.error)].filter(Boolean).join(" ");
         const where = str(props.scr) ?? "";
         errors.push({ install: row.install_id, key: [row.event, detail, where].filter(Boolean).join(" · ") });
         break;

@@ -23,6 +23,10 @@ export type FeatureUsage = {
   ratio: UsageRow[];
   speed: UsageRow[];
   music: UsageRow[];
+  effects: UsageRow[];
+  looks: UsageRow[];
+  /** Auto cut themes: chosen vs. the theme of the exported video. */
+  autoCut: UsageRow[];
   /** Exports that carry the lists (1.0.14+) out of all exports. */
   exportsWithLists: number;
   exportsTotal: number;
@@ -37,10 +41,14 @@ export const FEATURE_USAGE_EVENTS = [
   "canvas_ratio_changed",
   "clip_speed_changed",
   "music_added",
+  "effect_picked",
+  "look_picked",
+  "auto_cut_created",
+  "auto_cut_theme",
   "export_completed",
 ] as const;
 
-type Kind = "transitions" | "text" | "ratio" | "speed" | "music";
+type Kind = "transitions" | "text" | "ratio" | "speed" | "music" | "effects" | "looks" | "autoCut";
 
 /** Tap event → the kind and the id it names. */
 function tapOf(row: EventRow): { kind: Kind; id: string } | null {
@@ -62,6 +70,20 @@ function tapOf(row: EventRow): { kind: Kind; id: string } | null {
     case "clip_speed_changed": {
       const n = Number(p.speed);
       return Number.isFinite(n) ? { kind: "speed", id: `${n.toFixed(1)}x` } : null;
+    }
+    case "effect_picked": {
+      // No id: the effect was taken off.
+      const id = s(p.id);
+      return id ? { kind: "effects", id } : null;
+    }
+    case "look_picked": {
+      const id = s(p.id);
+      return id ? { kind: "looks", id } : null;
+    }
+    case "auto_cut_created":
+    case "auto_cut_theme": {
+      const id = s(p.theme);
+      return id ? { kind: "autoCut", id } : null;
     }
     case "music_added": {
       // Catalog tracks carry source + id; local files only "local" (no names).
@@ -85,6 +107,9 @@ export function buildFeatureUsage(rows: EventRow[]): FeatureUsage {
     ratio: new Map(),
     speed: new Map(),
     music: new Map(),
+    effects: new Map(),
+    looks: new Map(),
+    autoCut: new Map(),
   };
   const get = (kind: Kind, id: string) => {
     let a = acc[kind].get(id);
@@ -114,6 +139,9 @@ export function buildFeatureUsage(rows: EventRow[]): FeatureUsage {
         // App sends "2.0x"; normal speed is not listed.
         ["speed", strings(p.speeds)],
         ["music", strings(p.music)],
+        ["effects", strings(p.effects)],
+        ["looks", typeof p.look === "string" ? [p.look] : []],
+        ["autoCut", typeof p.auto_cut === "string" ? [p.auto_cut] : []],
       ];
       for (const [kind, ids] of kept) {
         for (const id of ids) {
@@ -152,6 +180,9 @@ export function buildFeatureUsage(rows: EventRow[]): FeatureUsage {
     ratio: rowsOf("ratio"),
     speed: rowsOf("speed"),
     music: rowsOf("music"),
+    effects: rowsOf("effects"),
+    looks: rowsOf("looks"),
+    autoCut: rowsOf("autoCut"),
     exportsWithLists,
     exportsTotal,
     withStickers,
