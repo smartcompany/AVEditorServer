@@ -179,12 +179,15 @@ export default function PrivacyPage() {
 
       <Section title="8. Usage analytics and crash reports">
         <p>
-          To improve the product, the app may send anonymous data to our server: a
-          random install ID, platform (iOS/Android), app version, event names (for
+          To improve the product, the app may send usage data to our server
+          without your name or account: an app ID (random, or on Android a
+          one-way code made from the device&apos;s ID for this app), platform (iOS/Android), app version, event names (for
           example app open, editor opened, export completed, Pro paywall shown and
           outcome), and IDs of effects used. We do not collect name, email,
           contacts, video or text content, or Google account data in this analytics
-          stream. This data is used for aggregate statistics only and is deleted
+          stream. The app ID is also used to keep your credits and to give free
+          offers once per device; it can stay the same after you delete and
+          reinstall the app. This data is used for aggregate statistics only and is deleted
           after at most two years.
         </p>
         <p>

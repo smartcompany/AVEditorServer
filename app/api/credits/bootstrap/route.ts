@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { bootstrapAccount } from "@/lib/credit-accounts";
+import {
+  bootstrapAccount,
+  freeCaptionsUsed,
+  linkPhoneId,
+} from "@/lib/credit-accounts";
 import { costMap } from "@/lib/credits";
 import { getPlansConfig } from "@/lib/plans-config-store";
 import { hasSupabaseConfig } from "@/lib/supabase";
@@ -12,13 +16,21 @@ function json(data: unknown, status = 200) {
   });
 }
 
-/** POST /api/credits/bootstrap { deviceKey } */
+/**
+ * POST /api/credits/bootstrap { deviceKey, phoneId? }
+ *
+ * `phoneId`: the Android phone's own id, sent by installs that still have a
+ * random `deviceKey`, so the account is found again after a new install.
+ */
 export async function POST(request: NextRequest) {
   if (!hasSupabaseConfig()) {
     return json({ error: "credits_unavailable" }, 503);
   }
   try {
-    const body = (await request.json()) as { deviceKey?: string };
+    const body = (await request.json()) as {
+      deviceKey?: string;
+      phoneId?: string;
+    };
     const deviceKey = body.deviceKey?.trim();
     if (!deviceKey) return json({ error: "deviceKey_required" }, 400);
 
@@ -26,7 +38,18 @@ export async function POST(request: NextRequest) {
       bootstrapAccount(deviceKey),
       getPlansConfig(),
     ]);
+    // Neither may keep the app from its balance.
+    if (typeof body.phoneId === "string") {
+      await linkPhoneId(deviceKey, body.phoneId).catch((e) =>
+        console.error("[credits bootstrap] phone id:", e),
+      );
+    }
+    const freeUsed = await freeCaptionsUsed(deviceKey).catch((e) => {
+      console.error("[credits bootstrap] free captions:", e);
+      return false;
+    });
     return json({
+      freeCaptionsUsed: freeUsed,
       balance: account.balance,
       planTier: account.plan_tier,
       economy: costMap(plansConfig),

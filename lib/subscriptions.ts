@@ -325,13 +325,23 @@ export async function syncPlanTierForOwner(opts: {
   const deviceKey =
     firebaseUid && !opts.signedIn ? null : opts.deviceKey?.trim() || null;
   const rows = await listSubscriptionsForOwner({ firebaseUid, deviceKey });
-  const planTier = bestActiveTier(rows);
+  let planTier = bestActiveTier(rows);
 
   let account: CreditAccount | null = null;
   if (deviceKey && firebaseUid) {
     account = await accountForLogin(deviceKey, firebaseUid);
   } else if (deviceKey) {
     account = await findAccountByDevice(deviceKey);
+    if (account && account.device_key !== deviceKey) {
+      // Signed out: what the device knows says nothing about the plan of the
+      // login it leads to.
+      if (account.firebase_uid) return { planTier, account };
+      // An earlier install on this phone: its purchases count too.
+      planTier = bestActiveTier([
+        ...rows,
+        ...(await listSubscriptionsForDevice(account.device_key)),
+      ]);
+    }
     if (!account && planTier !== "free") {
       account = await bootstrapAccount(deviceKey);
     }

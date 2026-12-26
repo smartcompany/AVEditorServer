@@ -8,9 +8,11 @@ import {
 } from "@/lib/captions";
 import {
   chargeCredits,
+  noteFreeRun,
   readMedia,
   recordUsage,
   refundCharge,
+  refuseUsedFreeRun,
 } from "@/lib/captions-request";
 import { CaptionError } from "@/lib/gemini";
 
@@ -52,6 +54,8 @@ export async function POST(request: Request) {
   const language =
     langParam && /^[a-z]{2}$/.test(langParam) ? langParam : null;
 
+  const refused = await refuseUsedFreeRun(request);
+  if (refused) return refused;
   const charge = await chargeCredits(request, FEATURE_ID, 1);
   if (charge instanceof NextResponse) return charge;
 
@@ -74,6 +78,7 @@ export async function POST(request: Request) {
         refunded = charge.cost;
       }
     }
+    await noteFreeRun(request, result.cues.length > 0);
     await recordUsage(request, CAPTIONS_API_EVENT, FEATURE_ID, {
       ...result.usage,
       seconds,
@@ -95,6 +100,7 @@ export async function POST(request: Request) {
   } catch (e) {
     // Nothing usable came back: give the credits back.
     if (charge) await refundCharge(charge, FEATURE_ID);
+    await noteFreeRun(request, false);
     if (e instanceof CaptionError) {
       return NextResponse.json({ error: e.code }, { status: e.status });
     }

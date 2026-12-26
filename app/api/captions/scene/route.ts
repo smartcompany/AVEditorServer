@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 
 import {
   chargeCredits,
+  noteFreeRun,
   readMedia,
   recordUsage,
   refundCharge,
+  refuseUsedFreeRun,
 } from "@/lib/captions-request";
 import { CaptionError } from "@/lib/gemini";
 import {
@@ -58,6 +60,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad_options" }, { status: 400 });
   }
 
+  const refused = await refuseUsedFreeRun(request);
+  if (refused) return refused;
   const charge = await chargeCredits(request, SCENE_FEATURE_ID, 1);
   if (charge instanceof NextResponse) return charge;
 
@@ -70,6 +74,7 @@ export async function POST(request: Request) {
       tone,
       focus,
     });
+    await noteFreeRun(request, cues.length > 0);
     await recordUsage(request, SCENE_API_EVENT, SCENE_FEATURE_ID, {
       ...usage,
       seconds,
@@ -87,6 +92,7 @@ export async function POST(request: Request) {
     );
   } catch (e) {
     if (charge) await refundCharge(charge, SCENE_FEATURE_ID);
+    await noteFreeRun(request, false);
     if (e instanceof CaptionError) {
       return NextResponse.json({ error: e.code }, { status: e.status });
     }

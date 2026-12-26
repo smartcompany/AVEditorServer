@@ -97,6 +97,7 @@ async function main() {
   const plus = defaultPlansConfig().plans.find((p) => p.id === "plus")!;
   const monthly = plus.monthlyCredits;
   const DAY = 86_400_000;
+  const PHONE = "0123456789abcdef0123456789abcdef";
 
   const buy = (uid: string, device: string, expires = Date.now() + 20 * DAY) =>
     subs.upsertSubscription({
@@ -205,6 +206,91 @@ async function main() {
       assert.equal(alone.device_key, "new");
       await accounts.linkFirebaseUid("new", "B");
       assert.equal((await accounts.findAccountByUid("B"))!.id, alone.id);
+    },
+    async "a phone id finds an older install's credits after a reinstall"() {
+      const old = await accounts.bootstrapAccount("random-old");
+      await accounts.linkPhoneId("random-old", PHONE);
+      const sum = total();
+      const again = await accounts.bootstrapAccount(PHONE);
+      assert.equal(again.id, old.id);
+      assert.equal(total(), sum);
+      // Not signed in before: the login takes over those credits.
+      const linked = await accounts.linkFirebaseUid(PHONE, "A");
+      assert.equal(linked.id, old.id);
+      await launch("A", PHONE);
+      assert.equal(total(), sum);
+    },
+    async "reinstall and login into an account that exists"() {
+      await accounts.linkFirebaseUid("other", "A");
+      await accounts.bootstrapAccount("random-old");
+      await accounts.linkPhoneId("random-old", PHONE);
+      const sum = total();
+      for (let i = 0; i < 3; i++) await launch("A", PHONE);
+      const uid = (await accounts.findAccountByUid("A"))!;
+      assert.equal(uid.balance, sum);
+      assert.equal((await accounts.bootstrapAccount(PHONE)).id, uid.id);
+      assert.equal((await accounts.bootstrapAccount("random-old")).id, uid.id);
+      assert.equal(total(), sum);
+    },
+    async "linked before login: follows the login; signed out keeps its plan"() {
+      await accounts.bootstrapAccount("random-old");
+      await accounts.linkPhoneId("random-old", PHONE);
+      await accounts.linkFirebaseUid("random-old", "A");
+      await buy("A", "random-old");
+      await signedIn("A", "random-old");
+      await accounts.linkPhoneId("random-old", PHONE);
+      const sum = total();
+      await subs.syncPlanTierForOwner({ deviceKey: PHONE });
+      const uid = (await accounts.findAccountByUid("A"))!;
+      assert.equal(uid.plan_tier, "plus");
+      assert.equal((await launch("A", PHONE)).id, uid.id);
+      assert.equal(total(), sum);
+      // Someone else signs in on the reinstalled app.
+      assert.equal((await accounts.linkFirebaseUid(PHONE, "B")).balance, 0);
+      assert.equal((await accounts.findAccountByUid("A"))!.balance, sum);
+    },
+    async "a purchase without a login survives the reinstall"() {
+      await accounts.bootstrapAccount("random-old");
+      await accounts.linkPhoneId("random-old", PHONE);
+      await subs.upsertSubscription({
+        deviceKey: "random-old",
+        platform: "android",
+        productId: plus.storeProductIdMonthly,
+        storeIdentity: "tx2",
+        status: "active",
+        expiresAt: new Date(Date.now() + 20 * DAY),
+      });
+      const synced = await subs.syncPlanTierForOwner({ deviceKey: PHONE });
+      assert.equal(synced.planTier, "plus");
+      const sum = total();
+      const linked = await accounts.linkFirebaseUid(PHONE, "A");
+      assert.equal(linked.plan_tier, "plus");
+      assert.equal(total(), sum);
+    },
+    async "a phone id with its own credits is left alone; bad ids too"() {
+      const own = await accounts.bootstrapAccount(PHONE);
+      await accounts.bootstrapAccount("random-old");
+      await accounts.linkPhoneId("random-old", PHONE);
+      assert.equal((await accounts.bootstrapAccount(PHONE)).id, own.id);
+      await accounts.linkPhoneId("random-old", "uid:A");
+      assert.equal(db.aveditor_credit_accounts!.length, 2);
+    },
+    async "free captions once per phone, also after a reinstall"() {
+      await accounts.bootstrapAccount("random-old");
+      await accounts.linkPhoneId("random-old", PHONE);
+      const before = total();
+      assert.equal(await accounts.freeCaptionsUsed("random-old"), false);
+      await accounts.recordFreeCaptions("random-old", false);
+      await accounts.recordFreeCaptions("random-old", false);
+      assert.equal(await accounts.freeCaptionsUsed(PHONE), false);
+      await accounts.recordFreeCaptions("random-old", true);
+      assert.equal(await accounts.freeCaptionsUsed(PHONE), true);
+      for (let i = 0; i < 3; i++) await accounts.recordFreeCaptions("music", false);
+      assert.equal(await accounts.freeCaptionsUsed("music"), true);
+      assert.equal(await accounts.freeCaptionsUsed("nobody"), false);
+      await accounts.linkFirebaseUid(PHONE, "A");
+      assert.equal(await accounts.freeCaptionsUsed(PHONE), true);
+      assert.ok(total() >= before);
     },
     async "a purchase signed with a home-made key is refused"() {
       const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });

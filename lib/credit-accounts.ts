@@ -67,32 +67,121 @@ async function findDeviceRow(deviceKey: string): Promise<CreditAccount | null> {
   return (data as CreditAccount | null) ?? null;
 }
 
-/** Account the device uses: its own, or the login's it was merged into. */
+async function findAccountById(id: string): Promise<CreditAccount | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("aveditor_credit_accounts")
+    .select(ACCOUNT_COLS)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as CreditAccount | null) ?? null;
+}
+
+/**
+ * The device's row and every row it leads to; the last one is the account
+ * it uses. At most: phone id -> the install it was linked to -> a login.
+ */
+async function deviceChain(deviceKey: string): Promise<CreditAccount[]> {
+  const chain: CreditAccount[] = [];
+  let row = await findDeviceRow(deviceKey);
+  while (row && !chain.some((seen) => seen.id === row!.id)) {
+    chain.push(row);
+    const target = mergedInto(row);
+    row = target ? await findAccountById(target) : null;
+  }
+  return chain;
+}
+
+/** Account the device uses: its own, or the one it was merged into. */
 export async function findAccountByDevice(
   deviceKey: string,
 ): Promise<CreditAccount | null> {
-  const row = await findDeviceRow(deviceKey);
+  const row = (await deviceChain(deviceKey)).at(-1);
   if (!row) return null;
-  const target = mergedInto(row);
-  if (!target) return row;
-
-  const sb = getSupabaseAdmin();
-  const { data, error } = await sb
-    .from("aveditor_credit_accounts")
-    .select(ACCOUNT_COLS)
-    .eq("id", target)
-    .maybeSingle();
-  if (error) throw error;
-  if (data) return data as CreditAccount;
+  if (!mergedInto(row)) return row;
 
   // The login's account was deleted: the device is on its own again.
-  const { error: resetError } = await sb
+  const { error: resetError } = await getSupabaseAdmin()
     .from("aveditor_credit_accounts")
     .update({ last_credit_grant_ym: null, updated_at: new Date().toISOString() })
     .eq("id", row.id)
     .eq("last_credit_grant_ym", row.last_credit_grant_ym!);
   if (resetError) throw resetError;
   return { ...row, last_credit_grant_ym: null };
+}
+
+/** An id the phone itself has (Android), as the app sends it. */
+const PHONE_ID = /^[0-9a-f]{32}$/;
+
+/**
+ * Installs from before the app used the phone's own id have a random key
+ * that is lost with the app. This makes [phoneId] lead to the same account,
+ * so a new install, which uses [phoneId] as its key, finds it again.
+ * [deviceKey] must have its row already. A phone id with credits of its own
+ * is left alone.
+ */
+export async function linkPhoneId(
+  deviceKey: string,
+  phoneId: string,
+): Promise<void> {
+  if (phoneId === deviceKey || !PHONE_ID.test(phoneId)) return;
+  const row = await findDeviceRow(deviceKey);
+  if (!row) return;
+  const link = `${MERGED_PREFIX}${row.id}`;
+  const sb = getSupabaseAdmin();
+  const existing = await findDeviceRow(phoneId);
+  if (!existing) {
+    const { error } = await sb.from("aveditor_credit_accounts").insert({
+      device_key: phoneId,
+      balance: 0,
+      plan_tier: "free",
+      last_credit_grant_ym: link,
+    });
+    if (error && error.code !== UNIQUE_VIOLATION) throw error;
+    return;
+  }
+  if (!mergedInto(existing) || existing.last_credit_grant_ym === link) return;
+  if (mergedInto(row) === existing.id) return;
+  const { error } = await sb
+    .from("aveditor_credit_accounts")
+    .update({ last_credit_grant_ym: link, updated_at: new Date().toISOString() })
+    .eq("id", existing.id)
+    .eq("last_credit_grant_ym", existing.last_credit_grant_ym!);
+  if (error) throw error;
+}
+
+const FREE_CAPTIONS = "free_captions";
+
+/** Free runs that gave no captions before the free one counts as used (the
+ * app's FirstFreeCaptions has the same number). */
+const FREE_CAPTIONS_TRIES = 3;
+
+/** Whether this phone had its one free AI captions run. */
+export async function freeCaptionsUsed(deviceKey: string): Promise<boolean> {
+  let empty = 0;
+  for (const row of await deviceChain(deviceKey)) {
+    const { data, error } = await getSupabaseAdmin()
+      .from("aveditor_credit_ledger")
+      .select("ref")
+      .eq("account_id", row.id)
+      .eq("reason", FREE_CAPTIONS);
+    if (error) throw error;
+    for (const { ref } of data as { ref: string | null }[]) {
+      if (ref === "done") return true;
+      empty++;
+    }
+  }
+  return empty >= FREE_CAPTIONS_TRIES;
+}
+
+/** A free run was made; [gaveCaptions] uses it up at once. */
+export async function recordFreeCaptions(
+  deviceKey: string,
+  gaveCaptions: boolean,
+): Promise<void> {
+  const row =
+    (await findDeviceRow(deviceKey)) ?? (await bootstrapAccount(deviceKey));
+  await ledger(row.id, 0, FREE_CAPTIONS, gaveCaptions ? "done" : "empty");
 }
 
 export async function findAccountByUid(
@@ -408,11 +497,15 @@ export async function accountForLogin(
   // Each pass makes one guarded change and reads again, so requests running
   // at the same time (app launch sends several) can't both move the credits.
   for (let attempt = 0; attempt < 8; attempt++) {
-    const device = await findDeviceRow(deviceKey);
-    if (!device) {
+    const chain = await deviceChain(deviceKey);
+    if (chain.length === 0) {
       await bootstrapAccount(deviceKey);
       continue;
     }
+    // A phone id leads to an earlier install's row: without a login on it,
+    // those credits are this device's own.
+    const device =
+      chain.findLast((row, i) => i === 0 || !row.firebase_uid) ?? chain[0];
     const byUid = await findAccountByUid(firebaseUid);
     if (byUid?.id === device.id) return byUid;
 
@@ -526,8 +619,13 @@ export async function linkFirebaseUid(
   deviceKey: string,
   firebaseUid: string,
 ): Promise<CreditAccount> {
+  // Bought by an earlier install on this phone, still without a login.
+  const own = await findAccountByDevice(deviceKey);
   const linked = await accountForLogin(deviceKey, firebaseUid);
   const { claimDeviceSubscriptions } = await import("@/lib/subscriptions");
+  if (own && !own.firebase_uid && own.device_key !== deviceKey) {
+    await claimDeviceSubscriptions(own.device_key, firebaseUid);
+  }
   return (await claimDeviceSubscriptions(deviceKey, firebaseUid)) ?? linked;
 }
 
