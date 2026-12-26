@@ -3,6 +3,8 @@
 import { useState, type CSSProperties } from "react";
 import {
   CLIP_MS_RANGE,
+  FREE_EFFECTS,
+  FREE_LOOKS,
   REPEAT_TO_MS_RANGE,
   THEME_LANGUAGES,
   TRANSITION_MS_RANGE,
@@ -11,7 +13,6 @@ import {
   type AutoCutThemeItem,
 } from "@/lib/auto-cut-themes";
 import type { TransitionItemDto } from "@/lib/transitions";
-import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
 import AutoCutPreview from "./AutoCutPreview";
 import { SortableList, reorderById } from "./SortableList";
 import { ui } from "./ui";
@@ -314,7 +315,7 @@ function Editor({
                     style={ui.input}
                   >
                     <option value="">없음</option>
-                    {VIDEO_LOOKS.map((look) => (
+                    {FREE_LOOKS.map((look) => (
                       <option key={look.id} value={look.id}>
                         {look.titles.ko}
                       </option>
@@ -329,7 +330,7 @@ function Editor({
                     style={ui.input}
                   >
                     <option value="">없음</option>
-                    {VIDEO_EFFECTS.map((effect) => (
+                    {FREE_EFFECTS.map((effect) => (
                       <option key={effect.id} value={effect.id}>
                         {effect.titles.ko}
                       </option>
@@ -337,6 +338,8 @@ function Editor({
                   </select>
                 </label>
               </div>
+
+              <p style={ui.muted}>자동 컷에는 무료 색감과 효과만 쓸 수 있어요.</p>
 
               <h3 style={ui.h3}>전환 효과 (누른 순서대로 돌아가며 사용)</h3>
               <div style={styles.chips}>

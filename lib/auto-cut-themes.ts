@@ -230,6 +230,10 @@ export const TRANSITION_MS_RANGE = { min: 100, max: 2000 } as const;
 /** An auto cut is never longer than a minute. */
 export const REPEAT_TO_MS_RANGE = { min: 5000, max: 60000 } as const;
 
+/** What themes can use: an auto cut never asks for an ad or a plan by itself. */
+export const FREE_LOOKS = VIDEO_LOOKS.filter((look) => !look.accessTier);
+export const FREE_EFFECTS = VIDEO_EFFECTS.filter((effect) => !effect.accessTier);
+
 /** First problem with a theme list, in words for the dashboard; null = fine. */
 export function autoCutThemeProblem(items: AutoCutThemeItem[]): string | null {
   const ids = new Set<string>();
@@ -270,14 +274,14 @@ export function autoCutThemeProblem(items: AutoCutThemeItem[]): string | null {
     if (item.repeatToMs !== undefined && !inRange(item.repeatToMs, REPEAT_TO_MS_RANGE)) {
       return `${name}: 반복해서 채울 길이는 ${REPEAT_TO_MS_RANGE.min}~${REPEAT_TO_MS_RANGE.max}ms로 넣어 주세요.`;
     }
-    if (item.lookId !== undefined && !VIDEO_LOOKS.some((look) => look.id === item.lookId)) {
-      return `${name}: 색감을 다시 골라 주세요.`;
+    if (item.lookId !== undefined && !FREE_LOOKS.some((look) => look.id === item.lookId)) {
+      return `${name}: 색감을 다시 골라 주세요. 자동 컷에는 무료 색감만 쓸 수 있어요.`;
     }
     if (
       item.effectId !== undefined &&
-      !VIDEO_EFFECTS.some((effect) => effect.id === item.effectId)
+      !FREE_EFFECTS.some((effect) => effect.id === item.effectId)
     ) {
-      return `${name}: 동영상 효과를 다시 골라 주세요.`;
+      return `${name}: 동영상 효과를 다시 골라 주세요. 자동 컷에는 무료 효과만 쓸 수 있어요.`;
     }
   }
   return null;

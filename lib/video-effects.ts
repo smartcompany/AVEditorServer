@@ -11,6 +11,16 @@
 /** Raise with every change below: phones keep their copy while it stays. */
 export const VIDEO_EFFECTS_VERSION = 1;
 
+/**
+ * Plan an item needs; absent = free. Paid ones carry a badge in the app and,
+ * like paid transitions, ask for an ad or the plan when saving. App versions
+ * from before this field give them away for free.
+ *
+ * Auto-cut themes only use free ones, so an item in use there cannot become
+ * paid. Videos made while an item was free keep it for free.
+ */
+export type PaidTier = "plus";
+
 type Titles = { ko: string; en: string; ja: string; zh: string };
 
 /** Drawn by the app (EffectShape in lib/models/video_effect.dart). */
@@ -44,6 +54,7 @@ export type VideoEffectItem = {
   /** 1000–10000. The export draws one loop, so shorter is quicker. */
   loopMs: number;
   layers: EffectLayer[];
+  accessTier?: PaidTier;
 };
 
 export type VideoLookItem = {
@@ -51,6 +62,7 @@ export type VideoLookItem = {
   titles: Titles;
   /** 4×5 colour matrix, offsets 0–255. */
   matrix: number[];
+  accessTier?: PaidTier;
 };
 
 const STILL = { drift: [0, 0] as [number, number], sway: 0, spin: 0 };

@@ -9,15 +9,19 @@ import {
   type Beats,
   type PreviewClip,
 } from "@/lib/auto-cut-preview";
-import { autoCutThemeProblem, type AutoCutThemeItem } from "@/lib/auto-cut-themes";
+import {
+  FREE_EFFECTS,
+  FREE_LOOKS,
+  autoCutThemeProblem,
+  type AutoCutThemeItem,
+} from "@/lib/auto-cut-themes";
 import type { MusicTrackDto } from "@/lib/music";
 import { TransitionPainter } from "@/lib/transition-canvas";
 import type { TransitionItemDto } from "@/lib/transitions";
 import { paintVideoEffect } from "@/lib/video-effect-canvas";
-import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
+import { LookFilter, SAMPLE_VIDEO } from "./LookFilter";
 import { ui } from "./ui";
 
-const SAMPLE = "/auto-cut/sample.mp4";
 /** Short side of the drawn picture; shown at half of it. */
 const SHORT_SIDE = 480;
 const FADE_OUT = 1.5;
@@ -70,8 +74,8 @@ export default function AutoCutPreview({
     [theme, problem, video, beats, seed],
   );
   const length = planLength(clips);
-  const look = VIDEO_LOOKS.find((item) => item.id === theme.lookId);
-  const effect = VIDEO_EFFECTS.find((item) => item.id === theme.effectId);
+  const look = FREE_LOOKS.find((item) => item.id === theme.lookId);
+  const effect = FREE_EFFECTS.find((item) => item.id === theme.effectId);
 
   const draw = useCallback(
     (at: number, running: boolean) => {
@@ -247,7 +251,7 @@ export default function AutoCutPreview({
         <video
           key={name}
           ref={name === "first" ? first : second}
-          src={file?.url ?? SAMPLE}
+          src={file?.url ?? SAMPLE_VIDEO}
           muted
           playsInline
           preload="auto"
@@ -263,11 +267,7 @@ export default function AutoCutPreview({
           }}
         />
       ))}
-      <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden>
-        <filter id={FILTER_ID} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
-          {look && <feColorMatrix type="matrix" values={filterValues(look.matrix)} />}
-        </filter>
-      </svg>
+      <LookFilter id={FILTER_ID} matrix={look?.matrix} />
 
       <button
         type="button"
@@ -460,11 +460,6 @@ async function findMusic(
     }
   }
   return null;
-}
-
-/** The app's offsets are 0–255, the browser's 0–1. */
-function filterValues(matrix: number[]): string {
-  return matrix.map((value, i) => (i % 5 === 4 ? value / 255 : value)).join(" ");
 }
 
 function canvasSize(w: number, h: number) {
