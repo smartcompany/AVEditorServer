@@ -1,0 +1,37 @@
+import { getAutoCutThemes, putAutoCutThemes } from "@/lib/auto-cut-theme-store";
+import { authorizeDashboard } from "@/lib/dashboard-auth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+/** GET — auto-cut themes for the app, without the hidden ones. */
+export async function GET() {
+  try {
+    const catalog = await getAutoCutThemes();
+    return Response.json(
+      { version: catalog.version, items: catalog.items.filter((item) => !item.hidden) },
+      { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
+    );
+  } catch (error) {
+    console.warn("[auto-cut] themes read failed:", error);
+    return Response.json(
+      { error: "themes_unavailable" },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+/** PUT — dashboard save. */
+export async function PUT(request: Request) {
+  if (!(await authorizeDashboard(request))) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  try {
+    const saved = await putAutoCutThemes(await request.json());
+    return Response.json(saved, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return Response.json({ error: "save_failed", message }, { status: 400 });
+  }
+}

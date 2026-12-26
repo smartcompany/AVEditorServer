@@ -1,0 +1,228 @@
+/**
+ * Server-driven auto-cut themes. The app ships none of its own: it fetches
+ * this list at launch, keeps the last one on the phone, and hides auto cut
+ * while it has neither. Adding an item here (or on the dashboard) is all it
+ * takes for a new theme to show up in the app.
+ */
+
+export const THEME_LANGUAGES = ["ko", "en", "ja", "zh"] as const;
+export type ThemeLanguage = (typeof THEME_LANGUAGES)[number];
+
+export type AutoCutThemeItem = {
+  id: string;
+  /** Name under the tile, per app language. */
+  titles: Record<ThemeLanguage, string>;
+  emoji: string;
+  /** Tile gradient, top left to bottom right (#RRGGBB). */
+  colors: [string, string];
+  /** Genre query of the music catalog (MUSIC_GENRES in lib/music.ts). */
+  musicGenre: string;
+  /** Wanted time on screen per clip; the app snaps it to the music's beat. */
+  clipMs: number;
+  /**
+   * Transition catalog ids, used in turn. The app skips ids it does not know
+   * and paid ones, so an auto cut never asks for an ad by itself.
+   */
+  transitionIds: string[];
+  transitionMs: number;
+  /** Every Nth cut gets a transition, the others are hard cuts. */
+  transitionEvery: number;
+  /** Kept on the dashboard but not sent to the app. */
+  hidden?: boolean;
+};
+
+export type AutoCutThemeCatalog = {
+  version: number;
+  items: AutoCutThemeItem[];
+};
+
+/**
+ * Used until the dashboard saves a list of its own. Raise [version] with every
+ * change here: phones keep their copy while the number stays the same.
+ */
+export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
+  version: 1,
+  items: [
+    {
+      id: "travel",
+      titles: { ko: "여행 일기", en: "Travel diary", ja: "旅日記", zh: "旅行日记" },
+      emoji: "✈️",
+      colors: ["#4FACFE", "#0B5FB8"],
+      musicGenre: "travel",
+      clipMs: 2400,
+      transitionIds: ["slowpush", "crosszoom", "slidefadeleft", "softzoom"],
+      transitionMs: 450,
+      transitionEvery: 1,
+    },
+    {
+      id: "daily",
+      titles: { ko: "일상 브이로그", en: "Daily vlog", ja: "日常Vlog", zh: "日常Vlog" },
+      emoji: "☕",
+      colors: ["#D9A679", "#8A5A3C"],
+      musicGenre: "chillout",
+      clipMs: 3200,
+      transitionIds: ["dissolve", "crossblur", "filmfade"],
+      transitionMs: 600,
+      transitionEvery: 1,
+    },
+    {
+      id: "upbeat",
+      titles: { ko: "신나는 하루", en: "Good vibes", ja: "ハッピーな一日", zh: "活力一天" },
+      emoji: "⚡",
+      colors: ["#FFB300", "#F4511E"],
+      musicGenre: "energetic",
+      clipMs: 1400,
+      transitionIds: ["whipleft", "punch", "zoomin", "whipup"],
+      transitionMs: 300,
+      transitionEvery: 2,
+    },
+    {
+      id: "cinematic",
+      titles: { ko: "영화처럼", en: "Cinematic", ja: "映画風", zh: "电影感" },
+      emoji: "🎬",
+      colors: ["#46566B", "#141A24"],
+      musicGenre: "cinematic",
+      clipMs: 4000,
+      transitionIds: ["fadeblack", "filmfade", "slowpush"],
+      transitionMs: 800,
+      transitionEvery: 1,
+    },
+    {
+      id: "romantic",
+      titles: { ko: "설레는 순간", en: "Romance", ja: "ときめき", zh: "心动时刻" },
+      emoji: "💕",
+      colors: ["#FF8FB1", "#C2185B"],
+      musicGenre: "romantic",
+      clipMs: 3400,
+      transitionIds: ["dreamblur", "dissolve", "softzoom"],
+      transitionMs: 700,
+      transitionEvery: 1,
+    },
+    {
+      id: "nature",
+      titles: { ko: "자연 속으로", en: "Into nature", ja: "自然の中へ", zh: "走进自然" },
+      emoji: "🌿",
+      colors: ["#66BB6A", "#1B5E20"],
+      musicGenre: "nature",
+      clipMs: 3600,
+      transitionIds: ["softripple", "dissolve", "slidefadeup"],
+      transitionMs: 700,
+      transitionEvery: 1,
+    },
+    {
+      id: "party",
+      titles: { ko: "파티 타임", en: "Party time", ja: "パーティー", zh: "派对时光" },
+      emoji: "🎉",
+      colors: ["#B65CFF", "#5B2BD9"],
+      musicGenre: "happy",
+      clipMs: 1700,
+      transitionIds: ["elasticpop", "bounce", "flash", "zoomout"],
+      transitionMs: 350,
+      transitionEvery: 2,
+    },
+    {
+      id: "food",
+      titles: { ko: "맛집 기록", en: "Food diary", ja: "グルメ記録", zh: "美食记录" },
+      emoji: "🍜",
+      colors: ["#FF8A65", "#BF360C"],
+      musicGenre: "cooking",
+      clipMs: 2200,
+      transitionIds: ["slideup", "circleopen", "softzoom"],
+      transitionMs: 400,
+      transitionEvery: 1,
+    },
+    {
+      id: "sports",
+      titles: { ko: "스포츠 하이라이트", en: "Sports reel", ja: "スポーツ名場面", zh: "运动高光" },
+      emoji: "🏆",
+      colors: ["#26C6DA", "#00607A"],
+      musicGenre: "sports",
+      clipMs: 1200,
+      transitionIds: ["whipleft", "flash", "whipright", "punch"],
+      transitionMs: 250,
+      transitionEvery: 2,
+    },
+    {
+      id: "lookbook",
+      titles: { ko: "패션 룩북", en: "Lookbook", ja: "ルックブック", zh: "时尚穿搭" },
+      emoji: "👗",
+      colors: ["#F06292", "#6A1B4D"],
+      musicGenre: "fashion",
+      clipMs: 1900,
+      transitionIds: ["vblinds", "coverleft", "revealright", "blinds"],
+      transitionMs: 400,
+      transitionEvery: 1,
+    },
+    {
+      id: "street",
+      titles: { ko: "힙한 무드", en: "Street mood", ja: "ストリート", zh: "街头风" },
+      emoji: "🎧",
+      colors: ["#7E57C2", "#1F1240"],
+      musicGenre: "hip-hop",
+      clipMs: 1600,
+      transitionIds: ["quickflip", "shutter", "whipdown", "blackout"],
+      transitionMs: 300,
+      transitionEvery: 2,
+    },
+    {
+      id: "kids",
+      titles: { ko: "우리 아이", en: "Little ones", ja: "こどもの記録", zh: "宝贝成长" },
+      emoji: "🧸",
+      colors: ["#FFD54F", "#F48FB1"],
+      musicGenre: "children",
+      clipMs: 2600,
+      transitionIds: ["bounce", "circleopen", "popin", "swirlin"],
+      transitionMs: 450,
+      transitionEvery: 1,
+    },
+  ],
+};
+
+/** The app cuts nothing shorter, and one clip must not fill the whole video. */
+export const CLIP_MS_RANGE = { min: 1000, max: 8000 } as const;
+export const TRANSITION_MS_RANGE = { min: 100, max: 2000 } as const;
+
+/** First problem with a theme list, in words for the dashboard; null = fine. */
+export function autoCutThemeProblem(items: AutoCutThemeItem[]): string | null {
+  const ids = new Set<string>();
+  for (const item of items) {
+    const name = item.titles?.ko || item.id || "이름 없는 테마";
+    if (!/^[a-z0-9_-]+$/.test(item.id ?? "")) {
+      return `${name}: id는 영문 소문자, 숫자, -, _ 만 쓸 수 있어요.`;
+    }
+    if (ids.has(item.id)) return `${name}: id "${item.id}"가 겹쳐요.`;
+    ids.add(item.id);
+    for (const lang of THEME_LANGUAGES) {
+      if (!item.titles?.[lang]?.trim()) return `${name}: ${lang} 이름을 넣어 주세요.`;
+    }
+    if (!item.emoji?.trim()) return `${name}: 이모지를 넣어 주세요.`;
+    if (
+      !Array.isArray(item.colors) ||
+      item.colors.length !== 2 ||
+      !item.colors.every((c) => /^#[0-9a-f]{6}$/i.test(c))
+    ) {
+      return `${name}: 색 2개를 골라 주세요.`;
+    }
+    if (!item.musicGenre?.trim()) return `${name}: 음악 장르를 골라 주세요.`;
+    if (!inRange(item.clipMs, CLIP_MS_RANGE)) {
+      return `${name}: 장면 길이는 ${CLIP_MS_RANGE.min}~${CLIP_MS_RANGE.max}ms로 넣어 주세요.`;
+    }
+    if (
+      !Array.isArray(item.transitionIds) ||
+      !item.transitionIds.every((id) => typeof id === "string" && id)
+    ) {
+      return `${name}: 전환 효과를 다시 골라 주세요.`;
+    }
+    if (!inRange(item.transitionMs, TRANSITION_MS_RANGE)) {
+      return `${name}: 전환 길이는 ${TRANSITION_MS_RANGE.min}~${TRANSITION_MS_RANGE.max}ms로 넣어 주세요.`;
+    }
+    if (!Number.isInteger(item.transitionEvery) || item.transitionEvery < 1) {
+      return `${name}: 전환 간격은 1 이상의 정수로 넣어 주세요.`;
+    }
+  }
+  return null;
+}
+
+function inRange(value: unknown, range: { min: number; max: number }): boolean {
+  return typeof value === "number" && value >= range.min && value <= range.max;
+}

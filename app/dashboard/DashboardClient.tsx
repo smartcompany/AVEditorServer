@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
+import type { AutoCutThemeCatalog } from "@/lib/auto-cut-themes";
 import type { BackgroundCatalog } from "@/lib/backgrounds";
 import type { TextTemplatePackCatalog } from "@/lib/catalog";
 import type { PlansConfig } from "@/lib/plans-config";
 import type { TransitionCatalogDto } from "@/lib/transitions";
 import AnalyticsTab from "./AnalyticsTab";
+import AutoCutThemesTab, { type ThemeChoice } from "./AutoCutThemesTab";
 import CreditsTab from "./CreditsTab";
 import BackgroundsTab from "./BackgroundsTab";
 import PlansTab from "./PlansTab";
@@ -21,6 +23,7 @@ const TABS = [
   { id: "textEffects", label: "텍스트 효과" },
   { id: "textTemplates", label: "텍스트 템플릿" },
   { id: "backgrounds", label: "배경" },
+  { id: "autoCut", label: "자동 컷 테마" },
   { id: "plans", label: "구독 플랜" },
   { id: "push", label: "원격 푸시" },
   { id: "subscriptions", label: "구독" },
@@ -36,6 +39,9 @@ type Props = {
   initialText: TextTemplatePackCatalog;
   initialBackgrounds: BackgroundCatalog;
   initialPlans: PlansConfig;
+  initialAutoCutThemes: AutoCutThemeCatalog | null;
+  musicGenres: ThemeChoice[];
+  freeTransitions: ThemeChoice[];
 };
 
 export default function DashboardClient({
@@ -43,6 +49,9 @@ export default function DashboardClient({
   initialText,
   initialBackgrounds,
   initialPlans,
+  initialAutoCutThemes,
+  musicGenres,
+  freeTransitions,
 }: Props) {
   const [tab, setTab] = useState<TabId>("transitions");
 
@@ -107,6 +116,13 @@ export default function DashboardClient({
       </div>
       <div style={{ display: tab === "backgrounds" ? "block" : "none" }}>
         <BackgroundsTab initialCatalog={initialBackgrounds} />
+      </div>
+      <div style={{ display: tab === "autoCut" ? "block" : "none" }}>
+        <AutoCutThemesTab
+          initialCatalog={initialAutoCutThemes}
+          genres={musicGenres}
+          transitions={freeTransitions}
+        />
       </div>
       <div style={{ display: tab === "plans" ? "block" : "none" }}>
         <PlansTab initialConfig={initialPlans} />
