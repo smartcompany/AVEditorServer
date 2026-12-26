@@ -23,7 +23,8 @@ export async function POST(request: Request) {
       bodies: pushBodies(notice.bodies),
       data: { noticeId: notice.id },
     });
-    await markNoticePushed(notice.id);
+    // Reached nobody: it may be sent again.
+    if (result.success > 0) await markNoticePushed(notice.id);
     return Response.json({ success: result.success, failure: result.failure }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : (error as { message?: string })?.message;

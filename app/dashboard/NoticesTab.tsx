@@ -35,7 +35,6 @@ export default function NoticesTab() {
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft>(newDraft);
   const [locale, setLocale] = useState<Locale>("ko");
-  const [withPush, setWithPush] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -77,16 +76,27 @@ export default function NoticesTab() {
     setDraft(notice);
     setView(next);
     setLocale("ko");
-    setWithPush(false);
     setStatus(null);
   };
 
-  const push = async (id: string) => {
-    const sent = (await call("/api/notices/push", "POST", { id })) as {
-      success: number;
-      failure: number;
-    };
-    return `푸시 성공 ${sent.success} / 실패 ${sent.failure}`;
+  const push = (notice: Notice) => {
+    if (
+      !window.confirm(
+        `"${titleOf(notice)}" 공지를 사용자에게 푸시로 보낼까요? 한 번만 보낼 수 있고 되돌릴 수 없습니다.`,
+      )
+    ) {
+      return;
+    }
+    void run(async () => {
+      const sent = (await call("/api/notices/push", "POST", { id: notice.id })) as {
+        success: number;
+        failure: number;
+      };
+      await load();
+      return sent.success > 0
+        ? `푸시를 보냈습니다. 성공 ${sent.success} / 실패 ${sent.failure}`
+        : `푸시를 받은 기기가 없습니다. 실패 ${sent.failure}`;
+    });
   };
 
   const save = (published: boolean) =>
@@ -101,23 +111,9 @@ export default function NoticesTab() {
       setDraft(draftOf(item));
       await load();
       setView("read");
-      if (!published) return live ? "앱에서 내렸습니다." : "임시 저장했습니다.";
-      if (!withPush || item.pushedAt) return "앱에 공개했습니다.";
-      try {
-        const sent = await push(item.id);
-        setWithPush(false);
-        return `앱에 공개했습니다. ${sent}`;
-      } catch (e) {
-        return `앱에는 공개했지만 푸시는 못 보냈습니다: ${e instanceof Error ? e.message : String(e)}`;
-      } finally {
-        await load();
-      }
+      if (published) return live ? "고친 내용을 저장했습니다." : "앱에 공개했습니다.";
+      return live ? "앱에서 내렸습니다." : "임시 저장했습니다.";
     });
-
-  const publish = () => {
-    if (withPush && !window.confirm("공지를 공개하고 사용자에게 푸시를 보낼까요? 푸시는 되돌릴 수 없습니다.")) return;
-    void save(true);
-  };
 
   const remove = (notice: Notice) => {
     if (!window.confirm(`"${titleOf(notice)}" 공지를 지울까요?`)) return;
@@ -202,17 +198,25 @@ export default function NoticesTab() {
       {status && <div style={ui.status}>{status}</div>}
 
       {view === "list" && (
-        <NoticeBoard notices={notices} busy={busy} onOpen={(n) => go("read", draftOf(n))} />
+        <NoticeBoard
+          notices={notices}
+          busy={busy}
+          onOpen={(n) => go("read", draftOf(n))}
+          onPush={push}
+        />
       )}
 
       {view === "read" && editing && (
         <>
           <LocaleTabs value={locale} onChange={setLocale} />
           <article style={styles.article}>
-            <h3 style={styles.title}>{editing.titles[locale] || "제목 없음"}</h3>
+            <div style={styles.titleRow}>
+              <h3 style={styles.title}>{editing.titles[locale] || "제목 없음"}</h3>
+              <PushState notice={editing} busy={busy} onPush={push} />
+            </div>
             <div style={styles.meta}>
               {editing.publishedAt ? `공개 중 · ${when(editing.publishedAt)}` : "임시 저장"}
-              {editing.pushedAt ? ` · 푸시 보냄 ${when(editing.pushedAt)}` : ""}
+              {editing.pushedAt ? ` · 푸시 ${when(editing.pushedAt)}` : ""}
             </div>
             <div style={styles.body}>{editing.bodies[locale] || "본문 없음"}</div>
           </article>
@@ -246,24 +250,12 @@ export default function NoticesTab() {
           </label>
 
           <div style={{ ...ui.actions, marginTop: 12 }}>
-            <button type="button" style={ui.btnPrimary} disabled={busy} onClick={publish}>
+            <button type="button" style={ui.btnPrimary} disabled={busy} onClick={() => void save(true)}>
               {busy ? "처리 중…" : live ? "고친 내용 저장" : "앱에 공개"}
             </button>
             <button type="button" style={ui.btnGhost} disabled={busy} onClick={() => void save(false)}>
               {live ? "앱에서 내리기" : "임시 저장"}
             </button>
-            {editing?.pushedAt ? (
-              <span style={ui.muted}>푸시 보냄 · {when(editing.pushedAt)}</span>
-            ) : (
-              <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}>
-                <input
-                  type="checkbox"
-                  checked={withPush}
-                  onChange={(e) => setWithPush(e.target.checked)}
-                />
-                푸시도 보내기 (공지 알림을 켠 사용자)
-              </label>
-            )}
           </div>
         </>
       )}
@@ -271,14 +263,46 @@ export default function NoticesTab() {
   );
 }
 
+/** Beside the title: the button to push a published notice, or that it went out. */
+function PushState({
+  notice,
+  busy,
+  onPush,
+}: {
+  notice: Notice;
+  busy: boolean;
+  onPush: (notice: Notice) => void;
+}) {
+  if (notice.pushedAt) {
+    return (
+      <span style={styles.pushed} title={when(notice.pushedAt)}>
+        푸시 보냄
+      </span>
+    );
+  }
+  if (!notice.publishedAt) return null;
+  return (
+    <button
+      type="button"
+      style={{ ...ui.btnTiny, flexShrink: 0 }}
+      disabled={busy}
+      onClick={() => onPush(notice)}
+    >
+      푸시 보내기
+    </button>
+  );
+}
+
 function NoticeBoard({
   notices,
   busy,
   onOpen,
+  onPush,
 }: {
   notices: Notice[] | null;
   busy: boolean;
   onOpen: (notice: Notice) => void;
+  onPush: (notice: Notice) => void;
 }) {
   if (notices === null) {
     return <p style={ui.muted}>{busy ? "불러오는 중…" : "불러오지 못했습니다."}</p>;
@@ -290,7 +314,6 @@ function NoticeBoard({
         <tr>
           <th style={{ ...styles.th, textAlign: "left" }}>제목</th>
           <th style={{ ...styles.th, width: 90 }}>상태</th>
-          <th style={{ ...styles.th, width: 70 }}>푸시</th>
           <th style={{ ...styles.th, width: 120 }}>날짜</th>
         </tr>
       </thead>
@@ -298,19 +321,21 @@ function NoticeBoard({
         {notices.map((n) => (
           <tr key={n.id}>
             <td style={{ ...styles.td, textAlign: "left" }}>
-              <button
-                type="button"
-                style={styles.open}
-                disabled={busy}
-                onClick={() => onOpen(n)}
-              >
-                {titleOf(n)}
-              </button>
+              <div style={styles.titleRow}>
+                <button
+                  type="button"
+                  style={styles.open}
+                  disabled={busy}
+                  onClick={() => onOpen(n)}
+                >
+                  {titleOf(n)}
+                </button>
+                <PushState notice={n} busy={busy} onPush={onPush} />
+              </div>
             </td>
             <td style={{ ...styles.td, color: n.publishedAt ? "#7ddf9a" : "#8b93a7" }}>
               {n.publishedAt ? "공개 중" : "임시 저장"}
             </td>
-            <td style={styles.td}>{n.pushedAt ? "보냄" : "-"}</td>
             <td style={styles.td}>
               {new Date(n.publishedAt ?? n.updatedAt).toLocaleDateString("ko-KR")}
             </td>
@@ -349,8 +374,6 @@ const styles: Record<string, CSSProperties> = {
     borderBottom: "1px solid #1e2431",
   },
   open: {
-    display: "block",
-    width: "100%",
     padding: 0,
     border: "none",
     background: "none",
@@ -361,6 +384,16 @@ const styles: Record<string, CSSProperties> = {
     textAlign: "left",
     whiteSpace: "normal",
     cursor: "pointer",
+  },
+  titleRow: { display: "flex", gap: 10, alignItems: "center" },
+  pushed: {
+    flexShrink: 0,
+    color: "#7ddf9a",
+    border: "1px solid #2a4a35",
+    borderRadius: 6,
+    padding: "2px 8px",
+    fontSize: 11,
+    whiteSpace: "nowrap",
   },
   article: { border: "1px solid #2a3142", borderRadius: 12, padding: 20 },
   title: { fontSize: 18, margin: 0 },
