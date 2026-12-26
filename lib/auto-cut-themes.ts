@@ -27,6 +27,11 @@ export type AutoCutThemeItem = {
   transitionMs: number;
   /** Every Nth cut gets a transition, the others are hard cuts. */
   transitionEvery: number;
+  /**
+   * Short footage is shown again until the video is this long. Absent = never.
+   * App versions without it ignore this.
+   */
+  repeatToMs?: number;
   /** Kept on the dashboard but not sent to the app. */
   hidden?: boolean;
 };
@@ -41,7 +46,7 @@ export type AutoCutThemeCatalog = {
  * change here: phones keep their copy while the number stays the same.
  */
 export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
-  version: 1,
+  version: 2,
   items: [
     {
       id: "travel",
@@ -75,6 +80,7 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["whipleft", "punch", "zoomin", "whipup"],
       transitionMs: 300,
       transitionEvery: 2,
+      repeatToMs: 15000,
     },
     {
       id: "cinematic",
@@ -119,6 +125,7 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["elasticpop", "bounce", "flash", "zoomout"],
       transitionMs: 350,
       transitionEvery: 2,
+      repeatToMs: 15000,
     },
     {
       id: "food",
@@ -141,6 +148,7 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["whipleft", "flash", "whipright", "punch"],
       transitionMs: 250,
       transitionEvery: 2,
+      repeatToMs: 15000,
     },
     {
       id: "lookbook",
@@ -163,6 +171,7 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       transitionIds: ["quickflip", "shutter", "whipdown", "blackout"],
       transitionMs: 300,
       transitionEvery: 2,
+      repeatToMs: 15000,
     },
     {
       id: "kids",
@@ -181,6 +190,8 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
 /** The app cuts nothing shorter, and one clip must not fill the whole video. */
 export const CLIP_MS_RANGE = { min: 1000, max: 8000 } as const;
 export const TRANSITION_MS_RANGE = { min: 100, max: 2000 } as const;
+/** An auto cut is never longer than a minute. */
+export const REPEAT_TO_MS_RANGE = { min: 5000, max: 60000 } as const;
 
 /** First problem with a theme list, in words for the dashboard; null = fine. */
 export function autoCutThemeProblem(items: AutoCutThemeItem[]): string | null {
@@ -218,6 +229,9 @@ export function autoCutThemeProblem(items: AutoCutThemeItem[]): string | null {
     }
     if (!Number.isInteger(item.transitionEvery) || item.transitionEvery < 1) {
       return `${name}: 전환 간격은 1 이상의 정수로 넣어 주세요.`;
+    }
+    if (item.repeatToMs !== undefined && !inRange(item.repeatToMs, REPEAT_TO_MS_RANGE)) {
+      return `${name}: 반복해서 채울 길이는 ${REPEAT_TO_MS_RANGE.min}~${REPEAT_TO_MS_RANGE.max}ms로 넣어 주세요.`;
     }
   }
   return null;

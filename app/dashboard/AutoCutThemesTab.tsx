@@ -3,6 +3,7 @@
 import { useState, type CSSProperties } from "react";
 import {
   CLIP_MS_RANGE,
+  REPEAT_TO_MS_RANGE,
   THEME_LANGUAGES,
   TRANSITION_MS_RANGE,
   autoCutThemeProblem,
@@ -274,6 +275,26 @@ function Editor({
                   onChange={(transitionEvery) => patch({ transitionEvery })}
                 />
               </div>
+
+              <h3 style={ui.h3}>짧은 영상</h3>
+              <label style={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={selected.repeatToMs !== undefined}
+                  onChange={(e) => patch({ repeatToMs: e.target.checked ? 15000 : undefined })}
+                />
+                고른 영상이 짧으면 장면을 반복해서 채우기 (한 장면은 최대 4번)
+              </label>
+              {selected.repeatToMs !== undefined && (
+                <div style={{ ...ui.fieldGrid, marginTop: 10 }}>
+                  <NumberField
+                    label={`채울 길이(ms) ${REPEAT_TO_MS_RANGE.min}~${REPEAT_TO_MS_RANGE.max}`}
+                    value={selected.repeatToMs}
+                    step={1000}
+                    onChange={(repeatToMs) => patch({ repeatToMs })}
+                  />
+                </div>
+              )}
 
               <h3 style={ui.h3}>전환 효과 (누른 순서대로 돌아가며 사용)</h3>
               <div style={styles.chips}>
