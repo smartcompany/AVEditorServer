@@ -314,6 +314,8 @@ export function buildRetention(
       case "media_pick_failed":
       case "project_create_failed":
       case "auto_captions_failed": {
+        // Up to app 1.0.17 a refused camera came in as an error.
+        if (props.error === "CameraAccessDenied" || props.code === "camera_access_denied") break;
         const detail = [str(props.reason), str(props.error)].filter(Boolean).join(" ");
         const where = str(props.scr) ?? "";
         errors.push({ install: row.install_id, key: [row.event, detail, where].filter(Boolean).join(" · ") });

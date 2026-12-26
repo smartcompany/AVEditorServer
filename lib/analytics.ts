@@ -19,6 +19,8 @@ export const ANALYTICS_EVENTS = [
   "media_pick_cancel",
   "media_pick_done",
   "media_pick_failed",
+  "permission_denied",
+  "permission_settings_open",
   "project_create_failed",
   "project_opened",
   // editing depth
@@ -41,6 +43,12 @@ export const ANALYTICS_EVENTS = [
   "auto_cut_edit",
   "auto_cut_failed",
   "auto_cut_themes_failed",
+  // a cut of recent videos offered on Home
+  "auto_cut_suggest_made",
+  "auto_cut_suggest_shown",
+  "auto_cut_suggest_open",
+  "auto_cut_suggest_hide",
+  "auto_cut_suggest_failed",
   "auto_captions_open",
   "auto_captions_dismissed",
   "auto_captions_start",
@@ -86,6 +94,11 @@ export const ANALYTICS_EVENTS = [
   "retention_share_scheduled",
   "retention_catalog_scheduled",
   "retention_push_tap",
+  // state: allowed / quiet / denied / undecided, when it changes
+  "notification_permission",
+  "notification_prompt_shown",
+  "notification_prompt_answer",
+  "notices_open",
   "remote_push_tap",
   "share_app",
   // monetization

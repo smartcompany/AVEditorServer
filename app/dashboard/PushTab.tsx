@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { LocaleTabs, emptyLocale, fillOtherLocales, type Locale, type LocaleMap } from "./locales";
 import { ui } from "./ui";
-
-type Locale = "en" | "ko" | "ja" | "zh";
-type LocaleMap = Record<Locale, string>;
 
 type DeliveryLogEntry = {
   deviceKey: string;
@@ -29,12 +27,6 @@ type Campaign = {
   error_message: string | null;
   created_at: string;
 };
-
-const LOCALES: Locale[] = ["en", "ko", "ja", "zh"];
-
-function emptyLocale(): LocaleMap {
-  return { en: "", ko: "", ja: "", zh: "" };
-}
 
 function toLocalInputValue(iso: string | null): string {
   if (!iso) return "";
@@ -96,54 +88,15 @@ export default function PushTab() {
   const logEntries = liveLog ?? selected?.delivery_log ?? [];
 
   const applyLocaleTranslation = async () => {
-    const from = locale;
-    const targets = LOCALES.filter((l) => l !== from);
-    const sources = [titles[from].trim(), bodies[from].trim()];
-    if (sources.every((s) => !s)) {
-      setStatus(
-        `${from.toUpperCase()} 제목/본문이 비어 있습니다. 먼저 작성한 뒤 로컬라이징을 눌러 주세요.`,
-      );
-      return;
-    }
     setTranslating(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: targets, texts: sources }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setStatus(`번역 실패: ${json.message || json.error || res.status}`);
-        return;
-      }
-      const translations = json.translations as Partial<
-        Record<Locale, string[]>
-      >;
-      setTitles((prev) => {
-        const next = { ...prev };
-        for (const lang of targets) {
-          const rows = translations[lang] ?? [];
-          if (sources[0]) next[lang] = rows[0] ?? next[lang];
-        }
-        return next;
-      });
-      setBodies((prev) => {
-        const next = { ...prev };
-        for (const lang of targets) {
-          const rows = translations[lang] ?? [];
-          if (sources[1]) next[lang] = rows[1] ?? next[lang];
-        }
-        return next;
-      });
-      setStatus(
-        `${from.toUpperCase()} → ${targets
-          .map((t) => t.toUpperCase())
-          .join(" / ")} 번역 적용됨`,
-      );
+      const next = await fillOtherLocales(locale, titles, bodies);
+      setTitles(next.titles);
+      setBodies(next.bodies);
+      setStatus(`${locale.toUpperCase()} → 다른 언어로 번역했습니다.`);
     } catch (e) {
-      setStatus(`번역 실패: ${e}`);
+      setStatus(e instanceof Error ? e.message : String(e));
     } finally {
       setTranslating(false);
     }
@@ -215,21 +168,7 @@ export default function PushTab() {
 
       {status && <div style={ui.status}>{status}</div>}
 
-      <div style={styles.localeTabs}>
-        {LOCALES.map((l) => (
-          <button
-            key={l}
-            type="button"
-            onClick={() => setLocale(l)}
-            style={{
-              ...styles.localeTab,
-              ...(locale === l ? styles.localeTabActive : {}),
-            }}
-          >
-            {l.toUpperCase()}
-          </button>
-        ))}
-      </div>
+      <LocaleTabs value={locale} onChange={setLocale} />
 
       <label style={styles.label}>제목 ({locale.toUpperCase()})</label>
       <input
@@ -362,7 +301,10 @@ export default function PushTab() {
                       setLiveLog(null);
                     }}
                   >
-                    <td style={styles.td}>{c.status}</td>
+                    <td style={styles.td}>
+                      {c.status}
+                      {c.target === "notice" ? " · 공지" : ""}
+                    </td>
                     <td style={styles.td}>
                       {c.titles.ko || c.titles.en || "—"}
                       {c.error_message ? (
@@ -402,21 +344,6 @@ export default function PushTab() {
 }
 
 const styles: Record<string, CSSProperties> = {
-  localeTabs: { display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" },
-  localeTab: {
-    background: "transparent",
-    border: "1px solid #2a3142",
-    borderRadius: 8,
-    color: "#8b93a7",
-    padding: "6px 10px",
-    fontWeight: 600,
-    cursor: "pointer",
-  },
-  localeTabActive: {
-    color: "#0b0d12",
-    background: "#ff6b6b",
-    borderColor: "#ff6b6b",
-  },
   label: {
     display: "block",
     fontSize: 12,

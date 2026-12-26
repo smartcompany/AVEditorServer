@@ -27,6 +27,9 @@ export type FeatureUsage = {
   looks: UsageRow[];
   /** Auto cut themes: chosen vs. the theme of the exported video. */
   autoCut: UsageRow[];
+  /** Devices by what they last allowed (`allowed`, `quiet`, `denied`,
+   * `undecided`); the app logs it when it changes. */
+  notificationAccess: Record<string, number>;
   /** Exports that carry the lists (1.0.14+) out of all exports. */
   exportsWithLists: number;
   exportsTotal: number;
@@ -46,6 +49,7 @@ export const FEATURE_USAGE_EVENTS = [
   "auto_cut_created",
   "auto_cut_theme",
   "export_completed",
+  "notification_permission",
 ] as const;
 
 type Kind = "transitions" | "text" | "ratio" | "speed" | "music" | "effects" | "looks" | "autoCut";
@@ -124,7 +128,16 @@ export function buildFeatureUsage(rows: EventRow[]): FeatureUsage {
   let exportsTotal = 0;
   let withStickers = 0;
   let withText = 0;
+  const access = new Map<string, { state: string; at: string }>();
   for (const row of rows) {
+    if (row.event === "notification_permission") {
+      const state = row.props?.state;
+      const last = access.get(row.install_id);
+      if (typeof state === "string" && (!last || row.created_at > last.at)) {
+        access.set(row.install_id, { state, at: row.created_at });
+      }
+      continue;
+    }
     if (row.event === "export_completed") {
       exportsTotal++;
       const p = row.props ?? {};
@@ -174,7 +187,13 @@ export function buildFeatureUsage(rows: EventRow[]): FeatureUsage {
       .sort((x, y) => y.exporters - x.exporters || y.tappers - x.tappers || y.exports - x.exports)
       .slice(0, 20);
 
+  const notificationAccess: Record<string, number> = {};
+  for (const { state } of access.values()) {
+    notificationAccess[state] = (notificationAccess[state] ?? 0) + 1;
+  }
+
   return {
+    notificationAccess,
     transitions: rowsOf("transitions"),
     text: rowsOf("text"),
     ratio: rowsOf("ratio"),

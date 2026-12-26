@@ -16,6 +16,7 @@ type UsageRow = {
   exporters: number;
 };
 type Usage = {
+  notificationAccess: Record<string, number>;
   transitions: UsageRow[];
   text: UsageRow[];
   ratio: UsageRow[];
@@ -366,6 +367,11 @@ export default function AnalyticsTab({ mode }: Props) {
         <Card label="활성 사용자" value={inst("app_open")} sub={`앱 실행 ${ev("app_open")}회`} />
         <Card label="편집 진입" value={inst("editor_open")} sub={`${ev("editor_open")}회`} />
         <Card label="내보내기 완료" value={inst("export_completed")} sub={`${ev("export_completed")}회 · 실패 ${ev("export_failed")}`} />
+        <Card
+          label="카메라 권한 거부"
+          value={inst("permission_denied")}
+          sub={`${ev("permission_denied")}회 · 설정 열기 ${ev("permission_settings_open")}회 · 다음 앱 버전부터`}
+        />
         <Card label="유튜브 업로드" value={inst("youtube_upload_completed")} sub={`${ev("youtube_upload_completed")}회`} />
       </div>
 
@@ -414,7 +420,12 @@ export default function AnalyticsTab({ mode }: Props) {
         </p>
       </div>
 
-      {data.usage ? <UsagePanels usage={data.usage} /> : null}
+      {data.usage ? (
+        <>
+          <ReachPanel access={data.usage.notificationAccess} ev={ev} inst={inst} />
+          <UsagePanels usage={data.usage} />
+        </>
+      ) : null}
 
       <div style={{ ...ui.panel, marginTop: 16 }}>
         <h3 style={{ ...ui.h3, marginTop: 0 }}>일별 (기기 수)</h3>
@@ -535,6 +546,56 @@ function UsagePanels({ usage }: { usage: Usage }) {
         <UsageTable title="음악" rows={usage.music} note="local = 내 파일 (곡 이름은 남기지 않아요)" />
       </div>
     </>
+  );
+}
+
+/** Notices, reminders and the cut of recent videos: who can be reached, who came. */
+const ACCESS_LABELS: [string, string][] = [
+  ["allowed", "허용"],
+  ["quiet", "조용히 (iPhone 알림 센터에만)"],
+  ["denied", "거부"],
+  ["undecided", "아직 안 정함"],
+];
+
+function ReachPanel({
+  access,
+  ev,
+  inst,
+}: {
+  access: Record<string, number>;
+  ev: (name: string) => number;
+  inst: (name: string) => number;
+}) {
+  const total = Object.values(access).reduce((sum, n) => sum + n, 0);
+  return (
+    <div style={{ ...ui.panel, marginTop: 16 }}>
+      <h3 style={{ ...ui.h3, marginTop: 0 }}>알림 허용 상태 (기기 수)</h3>
+      {total === 0 ? (
+        <p style={ui.muted}>아직 데이터가 없습니다. 다음 앱 버전부터 남아요.</p>
+      ) : (
+        ACCESS_LABELS.map(([state, label]) => (
+          <div key={state} style={{ marginBottom: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+              <span>{label}</span>
+              <span>
+                {access[state] ?? 0}대 · {pct(access[state] ?? 0, total)}
+              </span>
+            </div>
+            <Bar value={access[state] ?? 0} max={total} color="#4cc9f0" />
+          </div>
+        ))
+      )}
+      <p style={ui.muted}>
+        만들다 만 영상 알림 예약 {inst("retention_draft_scheduled")}명 · 알림 누름{" "}
+        {inst("retention_push_tap")}명 · 공지 열어 봄 {inst("notices_open")}명 (
+        {ev("notices_open")}회)
+      </p>
+      <p style={ui.muted}>
+        최근 영상 자동 컷: 만듦 {inst("auto_cut_suggest_made")}명 · 봄{" "}
+        {inst("auto_cut_suggest_shown")}명 · 열어 봄 {inst("auto_cut_suggest_open")}명 · 숨김{" "}
+        {inst("auto_cut_suggest_hide")}명 · 실패 {inst("auto_cut_suggest_failed")}명
+      </p>
+    </div>
   );
 }
 

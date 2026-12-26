@@ -1,5 +1,5 @@
 import { optionalFirebaseUser } from "@/lib/request-auth";
-import { PUSH_LOCALES, type PushLocale } from "@/lib/push-campaigns";
+import { isMissingNoticeSchema, PUSH_LOCALES, type PushLocale } from "@/lib/push-campaigns";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 import { catalogCorsHeaders } from "@/lib/transitions";
 
@@ -15,7 +15,7 @@ export function OPTIONS() {
 
 /**
  * Upsert an FCM device token + notification prefs.
- * Body: { deviceKey, token, platform?, locale?, catalogEnabled?, masterEnabled? }
+ * Body: { deviceKey, token, platform?, locale?, catalogEnabled?, noticeEnabled?, masterEnabled? }
  */
 export async function POST(request: Request) {
   if (!hasSupabaseConfig()) {
@@ -69,6 +69,9 @@ export async function POST(request: Request) {
 
   const catalogEnabled =
     typeof raw.catalogEnabled === "boolean" ? raw.catalogEnabled : true;
+  // Apps without the switch for notices: the closest thing they chose.
+  const noticeEnabled =
+    typeof raw.noticeEnabled === "boolean" ? raw.noticeEnabled : catalogEnabled;
   const masterEnabled =
     typeof raw.masterEnabled === "boolean" ? raw.masterEnabled : true;
 
@@ -76,19 +79,21 @@ export async function POST(request: Request) {
 
   try {
     const db = getSupabaseAdmin();
-    const { error } = await db.from("aveditor_push_tokens").upsert(
-      {
-        device_key: deviceKey,
-        firebase_uid: user?.uid ?? null,
-        token,
-        platform,
-        locale,
-        catalog_enabled: catalogEnabled,
-        master_enabled: masterEnabled,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "token" },
-    );
+    const row = {
+      device_key: deviceKey,
+      firebase_uid: user?.uid ?? null,
+      token,
+      platform,
+      locale,
+      catalog_enabled: catalogEnabled,
+      master_enabled: masterEnabled,
+      updated_at: new Date().toISOString(),
+    };
+    const save = (values: object) =>
+      db.from("aveditor_push_tokens").upsert(values, { onConflict: "token" });
+    let { error } = await save({ ...row, notice_enabled: noticeEnabled });
+    // Until push.sql was run again, devices still register for the rest.
+    if (error && isMissingNoticeSchema(error)) ({ error } = await save(row));
     if (error) throw error;
     return Response.json(
       { ok: true },

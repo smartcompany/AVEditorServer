@@ -30,8 +30,9 @@ create index if not exists aveditor_push_tokens_locale_idx
 create table if not exists public.aveditor_push_campaigns (
   id           uuid primary key default gen_random_uuid(),
   -- catalog = "새 콘텐츠" opt-in recipients
+  -- notice  = "공지" opt-in recipients
   target       text not null default 'catalog'
-               check (target in ('catalog')),
+               check (target in ('catalog', 'notice')),
   titles       jsonb not null default '{}'::jsonb,
   bodies       jsonb not null default '{}'::jsonb,
   -- pending | sending | sent | failed
@@ -52,3 +53,25 @@ alter table public.aveditor_push_campaigns
 
 alter table public.aveditor_push_tokens enable row level security;
 alter table public.aveditor_push_campaigns enable row level security;
+
+-- Notices (공지): their own switch in the app and their own campaigns.
+-- Devices registered before it follow what they chose for new content.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'aveditor_push_tokens'
+      and column_name = 'notice_enabled'
+  ) then
+    alter table public.aveditor_push_tokens
+      add column notice_enabled boolean not null default true;
+    update public.aveditor_push_tokens set notice_enabled = catalog_enabled;
+  end if;
+end $$;
+
+alter table public.aveditor_push_campaigns
+  drop constraint if exists aveditor_push_campaigns_target_check;
+alter table public.aveditor_push_campaigns
+  add constraint aveditor_push_campaigns_target_check
+  check (target in ('catalog', 'notice'));

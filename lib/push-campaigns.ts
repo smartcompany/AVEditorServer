@@ -16,9 +16,26 @@ export type PushDeliveryLogEntry = {
   error: string | null;
 };
 
+/** Who a campaign goes to: the app's 「새 콘텐츠」 or 「공지」 switch. */
+export type PushTarget = "catalog" | "notice";
+
+const ENABLED_COLUMN: Record<PushTarget, string> = {
+  catalog: "catalog_enabled",
+  notice: "notice_enabled",
+};
+
+/** The database does not have the notice column / target yet. */
+export function isMissingNoticeSchema(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  return (
+    ((code === "42703" || code === "PGRST204") && /notice_enabled/.test(message ?? "")) ||
+    (code === "23514" && /target/.test(message ?? ""))
+  );
+}
+
 export type PushCampaignRow = {
   id: string;
-  target: string;
+  target: PushTarget;
   titles: LocaleMap;
   bodies: LocaleMap;
   status: string;
@@ -69,7 +86,7 @@ function asDeliveryLog(raw: unknown): PushDeliveryLogEntry[] {
 export function normalizeCampaign(row: Record<string, unknown>): PushCampaignRow {
   return {
     id: String(row.id),
-    target: String(row.target ?? "catalog"),
+    target: row.target === "notice" ? "notice" : "catalog",
     titles: asLocaleMap(row.titles),
     bodies: asLocaleMap(row.bodies),
     status: String(row.status ?? "pending"),
@@ -93,12 +110,58 @@ type TokenRow = {
   locale: PushLocale;
 };
 
-/** Send a campaign to catalog opt-in tokens, localized per device locale. */
-export async function dispatchCampaign(campaignId: string): Promise<{
+type DispatchResult = {
   success: number;
   failure: number;
   deliveryLog: PushDeliveryLogEntry[];
-}> {
+};
+
+/** Saves a campaign and sends it at once. */
+export async function createAndSendCampaign(input: {
+  target: PushTarget;
+  titles: LocaleMap;
+  bodies: LocaleMap;
+  data?: Record<string, string>;
+}): Promise<{ campaign: PushCampaignRow; result: DispatchResult }> {
+  const db = getSupabaseAdmin();
+  const now = new Date().toISOString();
+  const { data, error } = await db
+    .from("aveditor_push_campaigns")
+    .insert({
+      target: input.target,
+      titles: input.titles,
+      bodies: input.bodies,
+      status: "pending",
+      send_at: now,
+      created_at: now,
+      updated_at: now,
+    })
+    .select("*")
+    .single();
+  if (error) {
+    throw isMissingNoticeSchema(error)
+      ? new Error("Supabase SQL Editor에서 supabase/push.sql을 한 번 실행해 주세요.")
+      : error;
+  }
+  const campaign = normalizeCampaign(data as Record<string, unknown>);
+  const result = await dispatchCampaign(campaign.id, input.data);
+  const { data: refreshed } = await db
+    .from("aveditor_push_campaigns")
+    .select("*")
+    .eq("id", campaign.id)
+    .maybeSingle();
+  return {
+    campaign: refreshed ? normalizeCampaign(refreshed as Record<string, unknown>) : campaign,
+    result,
+  };
+}
+
+/** Send a campaign to the devices that take its kind, localized per device
+ * locale. [data] goes along for the app to open the right page. */
+export async function dispatchCampaign(
+  campaignId: string,
+  data: Record<string, string> = {},
+): Promise<DispatchResult> {
   const db = getSupabaseAdmin();
   const { data: raw, error } = await db
     .from("aveditor_push_campaigns")
@@ -126,7 +189,7 @@ export async function dispatchCampaign(campaignId: string): Promise<{
     .from("aveditor_push_tokens")
     .select("token, device_key, platform, locale")
     .eq("master_enabled", true)
-    .eq("catalog_enabled", true);
+    .eq(ENABLED_COLUMN[campaign.target], true);
   if (tokenErr) throw tokenErr;
 
   const byLocale = new Map<PushLocale, TokenRow[]>();
@@ -179,7 +242,8 @@ export async function dispatchCampaign(campaignId: string): Promise<{
           body: body || undefined,
         },
         data: {
-          type: "catalog",
+          ...data,
+          type: campaign.target,
           campaignId,
         },
         android: {

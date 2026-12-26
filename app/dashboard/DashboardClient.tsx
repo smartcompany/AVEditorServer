@@ -13,6 +13,7 @@ import AutoCutThemesTab, { type ThemeChoice } from "./AutoCutThemesTab";
 import CreditsTab from "./CreditsTab";
 import BackgroundsTab from "./BackgroundsTab";
 import LooksEffectsTab from "./LooksEffectsTab";
+import NoticesTab from "./NoticesTab";
 import PlansTab from "./PlansTab";
 import PushTab from "./PushTab";
 import SessionBar from "./SessionBar";
@@ -30,6 +31,7 @@ const TABS = [
   { id: "autoCut", label: "자동 컷 테마" },
   { id: "looksEffects", label: "색감 · 동영상 효과" },
   { id: "plans", label: "구독 플랜" },
+  { id: "notices", label: "공지" },
   { id: "push", label: "원격 푸시" },
   { id: "subscriptions", label: "구독" },
   { id: "revenue", label: "수익 (구독·광고)" },
@@ -154,6 +156,9 @@ export default function DashboardClient({
           }}
         />
       )}
+      <div style={{ display: tab === "notices" ? "block" : "none" }}>
+        <NoticesTab />
+      </div>
       {tab === "push" && <PushTab />}
       {tab === "subscriptions" && <SubscriptionsTab />}
       {tab === "revenue" && <AnalyticsTab mode="revenue" />}

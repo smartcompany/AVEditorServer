@@ -1,6 +1,6 @@
 import { authorizeDashboard } from "@/lib/dashboard-auth";
 import {
-  dispatchCampaign,
+  createAndSendCampaign,
   normalizeCampaign,
   PUSH_LOCALES,
   type LocaleMap,
@@ -120,39 +120,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const now = new Date().toISOString();
-
   try {
-    const db = getSupabaseAdmin();
-    const { data, error } = await db
-      .from("aveditor_push_campaigns")
-      .insert({
-        target: "catalog",
-        titles,
-        bodies,
-        status: "pending",
-        send_at: now,
-        created_at: now,
-        updated_at: now,
-      })
-      .select("*")
-      .single();
-    if (error) throw error;
-
-    const campaign = normalizeCampaign(data as Record<string, unknown>);
-    const result = await dispatchCampaign(campaign.id);
-    const { data: refreshed } = await db
-      .from("aveditor_push_campaigns")
-      .select("*")
-      .eq("id", campaign.id)
-      .maybeSingle();
+    const sent = await createAndSendCampaign({ target: "catalog", titles, bodies });
     return Response.json(
-      {
-        campaign: refreshed
-          ? normalizeCampaign(refreshed as Record<string, unknown>)
-          : campaign,
-        result,
-      },
+      sent,
       { headers: { ...catalogCorsHeaders(), "Cache-Control": "no-store" } },
     );
   } catch (error) {
