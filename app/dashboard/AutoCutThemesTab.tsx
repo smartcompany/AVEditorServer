@@ -10,7 +10,9 @@ import {
   type AutoCutThemeCatalog,
   type AutoCutThemeItem,
 } from "@/lib/auto-cut-themes";
+import type { TransitionItemDto } from "@/lib/transitions";
 import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
+import AutoCutPreview from "./AutoCutPreview";
 import { SortableList, reorderById } from "./SortableList";
 import { ui } from "./ui";
 
@@ -22,11 +24,13 @@ type Props = {
   genres: ThemeChoice[];
   /** Free transitions only: the app skips paid ones. */
   transitions: ThemeChoice[];
+  /** How each transition moves, for the preview. */
+  transitionItems: TransitionItemDto[];
 };
 
 const LANGUAGE_LABELS = { ko: "한국어", en: "영어", ja: "일본어", zh: "중국어" } as const;
 
-export default function AutoCutThemesTab({ initialCatalog, genres, transitions }: Props) {
+export default function AutoCutThemesTab({ initialCatalog, ...choices }: Props) {
   if (!initialCatalog) {
     return (
       <p style={ui.status}>
@@ -34,13 +38,14 @@ export default function AutoCutThemesTab({ initialCatalog, genres, transitions }
       </p>
     );
   }
-  return <Editor initialCatalog={initialCatalog} genres={genres} transitions={transitions} />;
+  return <Editor initialCatalog={initialCatalog} {...choices} />;
 }
 
 function Editor({
   initialCatalog,
   genres,
   transitions,
+  transitionItems,
 }: Props & { initialCatalog: AutoCutThemeCatalog }) {
   const [catalog, setCatalog] = useState(initialCatalog);
   const [selectedId, setSelectedId] = useState(initialCatalog.items[0]?.id);
@@ -195,6 +200,8 @@ function Editor({
                 </div>
               </div>
 
+              <AutoCutPreview theme={selected} transitions={transitionItems} />
+
               <h3 style={ui.h3}>이름</h3>
               <div style={ui.fieldGrid}>
                 {THEME_LANGUAGES.map((lang) => (
@@ -284,7 +291,7 @@ function Editor({
                   checked={selected.repeatToMs !== undefined}
                   onChange={(e) => patch({ repeatToMs: e.target.checked ? 15000 : undefined })}
                 />
-                고른 영상이 짧으면 장면을 반복해서 채우기 (한 장면은 최대 4번)
+                고른 영상이 짧으면 장면을 반복해서 채우기 (한 장면은 최대 6번)
               </label>
               {selected.repeatToMs !== undefined && (
                 <div style={{ ...ui.fieldGrid, marginTop: 10 }}>

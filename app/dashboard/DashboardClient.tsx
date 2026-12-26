@@ -122,6 +122,7 @@ export default function DashboardClient({
           initialCatalog={initialAutoCutThemes}
           genres={musicGenres}
           transitions={freeTransitions}
+          transitionItems={initialTransitions.items}
         />
       </div>
       <div style={{ display: tab === "plans" ? "block" : "none" }}>
