@@ -9,7 +9,7 @@ import { campaignFrom, pickStoreRedirect, withCampaign } from '@/lib/applink';
  * X·카카오 등 인앱 WebView는 `/applink/social` (HTML + 버튼) 사용.
  * 루트 `/` 는 엔드포인트 안내 페이지라 건드리지 않는다.
  *
- * Dashboard auth is Google Sign-In (session cookie set by /api/dashboard/session).
+ * Dashboard auth is Google Sign-In (session cookie set by /api/dashboard/google/callback).
  */
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;

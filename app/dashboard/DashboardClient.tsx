@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import type { AutoCutThemeCatalog } from "@/lib/auto-cut-themes";
 import type { BackgroundCatalog } from "@/lib/backgrounds";
 import type { TextTemplatePackCatalog } from "@/lib/catalog";
+import type { DashboardSession } from "@/lib/dashboard-auth";
 import type { PlansConfig } from "@/lib/plans-config";
 import type { TransitionCatalogDto } from "@/lib/transitions";
 import type { EffectTiers } from "@/lib/video-effects";
@@ -14,6 +15,7 @@ import BackgroundsTab from "./BackgroundsTab";
 import LooksEffectsTab from "./LooksEffectsTab";
 import PlansTab from "./PlansTab";
 import PushTab from "./PushTab";
+import SessionBar from "./SessionBar";
 import SubscriptionsTab from "./SubscriptionsTab";
 import TextTab from "./TextTab";
 import TransitionsTab from "./TransitionsTab";
@@ -38,6 +40,7 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 type Props = {
+  session: DashboardSession;
   initialTransitions: TransitionCatalogDto;
   initialText: TextTemplatePackCatalog;
   initialBackgrounds: BackgroundCatalog;
@@ -50,6 +53,7 @@ type Props = {
 };
 
 export default function DashboardClient({
+  session,
   initialTransitions,
   initialText,
   initialBackgrounds,
@@ -91,7 +95,7 @@ export default function DashboardClient({
           <p style={styles.eyebrow}>EasyCut · AVEditor server</p>
           <h1 style={styles.h1}>Dashboard</h1>
         </div>
-
+        <SessionBar email={session.email} expiresAt={session.expiresAt} />
       </header>
 
       <nav style={styles.tabs}>

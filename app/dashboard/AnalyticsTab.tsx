@@ -243,8 +243,7 @@ export default function AnalyticsTab({ mode }: Props) {
             </>
           ) : error.code === "unauthorized" ? (
             <p style={ui.muted}>
-              권한 확인에 실패했습니다. 페이지를 새로고침해 주세요. 계속되면 서버 환경변수
-              DASHBOARD_SECRET 설정을 확인해 주세요.
+              로그인이 끝났습니다. 페이지를 새로고침해 다시 로그인해 주세요.
             </p>
           ) : (
             <p style={ui.muted}>

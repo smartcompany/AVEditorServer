@@ -1,18 +1,35 @@
 /**
  * Dashboard auth:
- * - Browser: Google Sign-In (GOOGLE_CLIENT_ID) → session cookie for allowlisted email
- * - Scripts: raw DASHBOARD_SECRET via `x-dashboard-secret` / `?secret=`
+ * - Browser: Google sign-in (GOOGLE_CLIENT_ID) → signed session cookie for the
+ *   one allowed account
+ * - Scripts: DASHBOARD_SECRET in the `x-dashboard-secret` header
+ *
+ * Without DASHBOARD_SECRET nobody gets in.
  */
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
 
 export const DASHBOARD_COOKIE = "aveditor_dashboard";
+export const DASHBOARD_NONCE_COOKIE = "aveditor_dashboard_nonce";
 
-const SCOPE = "aveditor-dashboard-session-v2";
+/** Only this Google account may use the dashboard. */
+export const DASHBOARD_ALLOWED_EMAIL = "gunnylove@gmail.com";
 
-/** Only this Google account may use the dashboard UI. */
-export const DASHBOARD_ALLOWED_EMAIL = (
-  process.env.DASHBOARD_ALLOWED_EMAIL?.trim() || "gunnylove@gmail.com"
-).toLowerCase();
+const SCOPE = "aveditor-dashboard-session-v3";
+const SESSION_SECONDS = 60 * 60 * 12;
+const NONCE_SECONDS = 60 * 10;
+const NONCE_PATH = "/api/dashboard/google";
+
+export type DashboardSession = { email: string; expiresAt: number };
+
+export type DashboardLoginError =
+  | "missing_credential"
+  | "login_expired"
+  | "invalid_id_token"
+  | "email_unverified"
+  | "email_not_allowed"
+  | "google_client_id_missing"
+  | "session_secret_missing";
 
 function configuredSecret(): string | null {
   return process.env.DASHBOARD_SECRET?.trim() || null;
@@ -27,121 +44,153 @@ export function googleOAuthClientId(): string | null {
   );
 }
 
+/** What is missing on the server for signing in, if anything. */
+export function dashboardLoginSetupError(): DashboardLoginError | null {
+  if (!googleOAuthClientId()) return "google_client_id_missing";
+  if (!configuredSecret()) return "session_secret_missing";
+  return null;
+}
+
+/** Constant-time comparison; hashing first makes the lengths equal. */
+function sameText(a: string, b: string): boolean {
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(a), digest(b));
+}
+
 function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get("cookie");
   if (!header) return null;
   for (const part of header.split(";")) {
-    const [k, ...v] = part.trim().split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=");
   }
   return null;
 }
 
-async function hmacHex(secret: string, message: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
-  return Array.from(new Uint8Array(sig))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-/** Signed session cookie for an allowlisted email. */
-export async function createDashboardSessionCookie(
-  email: string,
-): Promise<string | null> {
-  const secret = configuredSecret();
-  if (!secret) return null;
-  const normalized = email.trim().toLowerCase();
-  if (normalized !== DASHBOARD_ALLOWED_EMAIL) return null;
-  const sig = await hmacHex(secret, `${SCOPE}:${normalized}`);
-  return `${normalized}.${sig}`;
-}
-
-export async function emailFromDashboardSession(
-  cookie: string | null,
-): Promise<string | null> {
-  if (!cookie) return null;
-  const secret = configuredSecret();
-  if (!secret) return null;
-  const dot = cookie.indexOf(".");
-  if (dot <= 0) return null;
-  const email = cookie.slice(0, dot).toLowerCase();
-  const sig = cookie.slice(dot + 1);
-  if (email !== DASHBOARD_ALLOWED_EMAIL) return null;
-  const expected = await hmacHex(secret, `${SCOPE}:${email}`);
-  if (sig !== expected) return null;
-  return email;
-}
-
-export function isDashboardEmailAllowed(
-  email: string | null | undefined,
-): boolean {
-  if (!email) return false;
-  return email.trim().toLowerCase() === DASHBOARD_ALLOWED_EMAIL;
-}
-
-export function secretMatches(candidate: string | null | undefined): boolean {
-  const secret = configuredSecret();
-  if (!secret || !candidate) return false;
-  return candidate.trim() === secret;
+function signature(secret: string, expiresAt: number): string {
+  return createHmac("sha256", secret)
+    .update(`${SCOPE}:${DASHBOARD_ALLOWED_EMAIL}:${expiresAt}`)
+    .digest("hex");
 }
 
 /**
- * Verify a Google Identity Services ID token and return the email when
- * allowlisted + verified.
+ * Reads `<expiresAt ms>.<signature>`. The end time is part of the signature, so
+ * a copied cookie stops working too.
  */
-export async function verifyGoogleDashboardIdToken(
-  idToken: string,
-): Promise<{ email: string } | { error: string }> {
+export function readDashboardSession(
+  cookie: string | null | undefined,
+): DashboardSession | null {
+  const secret = configuredSecret();
+  if (!secret || !cookie) return null;
+  const match = /^(\d{13})\.([0-9a-f]{64})$/.exec(cookie);
+  if (!match) return null;
+  const expiresAt = Number(match[1]);
+  if (expiresAt <= Date.now()) return null;
+  if (!sameText(match[2], signature(secret, expiresAt))) return null;
+  return { email: DASHBOARD_ALLOWED_EMAIL, expiresAt };
+}
+
+export function dashboardSession(request: Request): DashboardSession | null {
+  return readDashboardSession(readCookie(request, DASHBOARD_COOKIE));
+}
+
+export async function authorizeDashboard(request: Request): Promise<boolean> {
+  const secret = configuredSecret();
+  if (!secret) return false;
+  const header = request.headers.get("x-dashboard-secret")?.trim();
+  if (header && sameText(header, secret)) return true;
+  return dashboardSession(request) !== null;
+}
+
+/** Public origin of this request (Vercel sits behind a proxy). */
+export function requestOrigin(request: Request): string {
+  const url = new URL(request.url);
+  const host =
+    request.headers.get("x-forwarded-host") ??
+    request.headers.get("host") ??
+    url.host;
+  const proto =
+    request.headers.get("x-forwarded-proto")?.split(",")[0] ??
+    url.protocol.replace(":", "");
+  return `${proto}://${host}`;
+}
+
+/** Google sign-in address plus the one-time value that ties the answer to this browser. */
+export function startGoogleLogin(
+  origin: string,
+): { url: string; nonceCookie: string } | { error: DashboardLoginError } {
+  const setupError = dashboardLoginSetupError();
   const clientId = googleOAuthClientId();
-  if (!clientId) {
-    return { error: "google_client_id_missing" };
+  if (setupError || !clientId) {
+    return { error: setupError ?? "google_client_id_missing" };
   }
+  const nonce = randomBytes(24).toString("hex");
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: `${origin}${NONCE_PATH}/callback`,
+    response_type: "id_token",
+    response_mode: "form_post",
+    scope: "openid email",
+    nonce,
+    prompt: "select_account",
+  });
+  return {
+    url: `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
+    nonceCookie: nonceCookie(nonce, NONCE_SECONDS),
+  };
+}
+
+/** Checks Google's answer and returns the session cookie for the allowed account. */
+export async function finishGoogleLogin(
+  request: Request,
+  idToken: string,
+): Promise<{ sessionCookie: string } | { error: DashboardLoginError }> {
+  const clientId = googleOAuthClientId();
+  if (!clientId) return { error: "google_client_id_missing" };
+  const secret = configuredSecret();
+  if (!secret) return { error: "session_secret_missing" };
+  const nonce = readCookie(request, DASHBOARD_NONCE_COOKIE);
+  if (!nonce) return { error: "login_expired" };
+
+  let payload;
   try {
-    const client = new OAuth2Client(clientId);
-    const ticket = await client.verifyIdToken({
+    const ticket = await new OAuth2Client(clientId).verifyIdToken({
       idToken,
       audience: clientId,
     });
-    const payload = ticket.getPayload();
-    const email = payload?.email?.trim().toLowerCase();
-    if (!email || payload?.email_verified !== true) {
-      return { error: "email_unverified" };
-    }
-    if (!isDashboardEmailAllowed(email)) {
-      return { error: "email_not_allowed" };
-    }
-    return { email };
-  } catch {
+    payload = ticket.getPayload();
+  } catch (error) {
+    console.warn("[dashboard] Google token rejected:", error);
     return { error: "invalid_id_token" };
   }
-}
+  if (!payload?.nonce || !sameText(payload.nonce, nonce)) {
+    return { error: "login_expired" };
+  }
+  if (!payload.email || payload.email_verified !== true) {
+    return { error: "email_unverified" };
+  }
+  if (payload.email.trim().toLowerCase() !== DASHBOARD_ALLOWED_EMAIL) {
+    return { error: "email_not_allowed" };
+  }
 
-/** Dashboard UI auth removed — APIs are open. Scripts may still send x-dashboard-secret. */
-export async function authorizeDashboard(_request: Request): Promise<boolean> {
-  return true;
-}
-
-export async function dashboardSessionEmail(
-  request: Request,
-): Promise<string | null> {
-  return emailFromDashboardSession(readCookie(request, DASHBOARD_COOKIE));
-}
-
-export function dashboardSessionCookieOptions(secure: boolean) {
+  const expiresAt = Date.now() + SESSION_SECONDS * 1000;
   return {
-    httpOnly: true,
-    secure,
-    // Lax so Google redirect callback can set the session cookie.
-    sameSite: "lax" as const,
-    path: "/",
-    maxAge: 60 * 60 * 12,
+    sessionCookie: sessionCookie(
+      `${expiresAt}.${signature(secret, expiresAt)}`,
+      SESSION_SECONDS,
+    ),
   };
 }
+
+function sessionCookie(value: string, maxAge: number): string {
+  // Lax: other sites cannot make the browser save anything with this cookie.
+  return `${DASHBOARD_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function nonceCookie(value: string, maxAge: number): string {
+  // None: Google posts its answer from its own site.
+  return `${DASHBOARD_NONCE_COOKIE}=${value}; Path=${NONCE_PATH}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=None`;
+}
+
+export const CLEAR_SESSION_COOKIE = sessionCookie("", 0);
+export const CLEAR_NONCE_COOKIE = nonceCookie("", 0);
