@@ -91,6 +91,8 @@ const SECONDS_PER_LETTER = 0.065;
 /** A caption may come this much after its moment (the space between frames);
  * later than that it would be about a picture that is gone. */
 const MAX_DELAY_SECONDS = 2;
+/** The last caption may be cut short by the end of the video, down to this. */
+const MIN_LAST_SECONDS = 2;
 
 function readingSeconds(text: string): number {
   let seconds = NOTICE_SECONDS;
@@ -106,7 +108,7 @@ function readingSeconds(text: string): number {
  * times fall on an even grid or run on long after the caption has been read.
  * So each stays exactly as long as reading takes. One that comes while the
  * last is still being read waits for it, or is left out if the wait is long
- * or the video ends first. */
+ * or the video ends almost at once. */
 export function timeCues(cues: CaptionCue[], seconds: number): CaptionCue[] {
   const timed: CaptionCue[] = [];
   let free = 0;
@@ -117,7 +119,8 @@ export function timeCues(cues: CaptionCue[], seconds: number): CaptionCue[] {
     const end = start + reading;
     if (start - cue.start > MAX_DELAY_SECONDS) continue;
     // The first one always stays, however short the video.
-    if (end > seconds + 0.01 && timed.length > 0) continue;
+    const cutShort = end > seconds + 0.01;
+    if (cutShort && seconds - start < MIN_LAST_SECONDS && timed.length > 0) continue;
     const round = (v: number) => Math.round(v * 10) / 10;
     timed.push({ ...cue, start: round(start), end: round(Math.min(end, seconds)) });
     free = end;
@@ -155,11 +158,11 @@ How to write "cues":
 - If people talk, first understand what they are saying, then write captions that go with it: react to it, add what it leaves out, or give the background. Viewers hear the words themselves, so do not write them down or repeat them.
 - If nobody talks, go by the picture, and by the sounds of the place if there are any.
 - Write the part after " > ", not the part before it. Viewers see the mountain; "a snowy mountain" or "the mountain is pretty" tells them nothing. "Who carried snow boots up here?" or "The snow is winning against spring" does. (These only show the difference; write your own.)
-- A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. While the camera stays on one thing, go on with a new thought when there is one: another detail, a question, what comes next.
-- Write the text first, then time it: it comes when its moment appears and goes once it has been read with ease, even when the same view goes on. Longer texts stay longer, short ones less. The picture may be without a caption until there is something new to say, so the timing follows the video and never feels like a metronome.
+- A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. While the camera stays on one thing, go on with a new thought: another detail, a question, what comes next.
+- Cover the whole video: the first caption comes in the opening seconds, pauses between captions are at most 3 seconds, and the last caption is within the final 4 seconds. Inside that, let the shots and what is said decide when each one comes, not an even beat.
 - Let each caption lead to the next, so together they read as one story. Do not repeat a line or an idea you already used, and vary how the sentences end.
 - Natural native phrasing, one speech style throughout.
-- Easy to read: each one is a complete thought, at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
+- Easy to read at a glance: 2 to 4 seconds each, a complete thought in at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
 - Fit what is on screen at that time, in order, never overlapping, none ending after ${opts.seconds.toFixed(1)}.
 - Leave out any fact you are not sure of, above all dates, centuries and the season. Mention a sound only when you clearly hear it, and what someone said only when you clearly understood it; if there is no audio, never mention music, voices or sounds. Thoughts and impressions are welcome, but never make up things that happened: what the creator did, ate, touched, smelled or heard, who they were with, or events that are not shown. Speak about what is seen and heard, not about what the creator did.
 - Do not describe or comment on people's identity or looks.
