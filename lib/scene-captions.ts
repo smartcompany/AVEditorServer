@@ -133,6 +133,7 @@ export function timeCues(cues: CaptionCue[], seconds: number): CaptionCue[] {
  * it is written as "if there is audio". */
 function buildPrompt(opts: {
   seconds: number;
+  frameSeconds: SceneFrameSeconds;
   language: string;
   tone: SceneTone;
   focus: string;
@@ -145,7 +146,11 @@ Follow it for what the captions focus on and how they speak. Every rule below st
 `
     : "";
   const cjk = ["ko", "ja", "zh"].includes(opts.language);
-  return `You write on-screen captions for a short video. ${opts.sound ? "This video has audio: watch and listen, and use the two together." : "This video has no audio."} It is ${opts.seconds.toFixed(1)} s long. You see still pictures taken from it at even steps; those steps are not its rhythm, its shots and what is said are.
+  const every = opts.frameSeconds === 1 ? "second" : `${opts.frameSeconds} seconds`;
+  const total = opts.seconds.toFixed(1);
+  return `You write on-screen captions for a short video, ${total} s long.
+You do not get every frame of it: one picture was captured every ${every}, and the pictures were joined into a video as long as the original, so second 10 here is second 10 there. Each picture stands for the ${every} around it. The original moves smoothly in between, so judge it as continuous video: pictures that look alike are one shot going on, and a jump between two of them is not always a cut. The capture step is not a rhythm for the captions.
+${opts.sound ? "This video has audio, the original sound without gaps: watch and listen, and use the two together." : "This video has no audio."}
 Write in ${LANGUAGE_NAMES[opts.language]}${opts.language === "zh" ? " (Simplified)" : ""}: every caption and the place, even though the voice below gives examples for other languages.
 Voice: ${TONES[opts.tone]}
 ${focus}
@@ -158,8 +163,8 @@ How to write "cues":
 - If people talk, first understand what they are saying, then write captions that go with it: react to it, add what it leaves out, or give the background. Viewers hear the words themselves, so do not write them down or repeat them.
 - If nobody talks, go by the picture, and by the sounds of the place if there are any.
 - Write the part after " > ", not the part before it. Viewers see the mountain; "a snowy mountain" or "the mountain is pretty" tells them nothing. "Who carried snow boots up here?" or "The snow is winning against spring" does. (These only show the difference; write your own.)
-- A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. While the camera stays on one thing, go on with a new thought: another detail, a question, what comes next.
-- Cover the whole video: the first caption comes in the opening seconds, pauses between captions are at most 3 seconds, and the last caption is within the final 4 seconds. Inside that, let the shots and what is said decide when each one comes, not an even beat.
+- A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. When the same shot goes on for long, talk about something in that picture you have not mentioned yet: another detail, or a question about it.
+- Let the shots and what is said decide when each caption comes, not an even beat.
 - Let each caption lead to the next, so together they read as one story. Do not repeat a line or an idea you already used, and vary how the sentences end.
 - Natural native phrasing, one speech style throughout.
 - Easy to read at a glance: 2 to 4 seconds each, a complete thought in at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
