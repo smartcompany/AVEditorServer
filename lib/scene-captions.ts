@@ -103,18 +103,14 @@ ${focus}
 First fill "place": the specific landmark or place, as country + commonly used ${LANGUAGE_NAMES[opts.language]} name, correctly spelled, only when distinctive things in the picture make you certain. Ordinary streets, rooms, trees, beaches or food are not enough: then leave it an empty string. A wrong name is much worse than no name.
 - With a place: say its name once and use one to three well-established facts about it.
 - Without one: never name or guess the place, country, era or history in the captions.
-Then watch the whole video before writing anything and fill "moments": how it goes from beginning to end, in order, a few words each. What is it about, what changes, what is easy to miss? List each thing once, however long it stays on screen.
+Then watch the whole video and fill "moments": how it goes from beginning to end, in order, a few words each, with what each part makes you notice, wonder or feel.
 How to write "cues":
-- Work like a person editing their own video: read the moments as one story, decide what is worth saying, and put captions where they help that story. There is no number to reach.
-- Captions can also carry a thought of your own: an impression, a question, a small aside, what the scene brings to mind. When a shot goes on, that is a good place for one.
-- Every caption adds something new. Never say the same thing, idea or mood again, not even in other words.
-- Do not use the same noun, adjective or opening word in two captions, except where the place itself needs it, and do not end two captions in a row the same way: mix statements, questions and short phrases within the voice.
-- Say something only this video could have. A line that would fit any travel video ("a relaxing time", "a moment to remember") is not worth a caption.
-- The first caption is a hook, the last one a closing thought, and the ones between move the story on.
-- Viewers already see the picture: do not just describe it. Avoid clichés such as "magnificent", "beautiful scenery", "frozen in time".
+- Write like a person captioning their own video for friends: follow the whole story and talk along with it from beginning to end, without long silences. There is no number to reach.
+- Mix freely: something worth noticing, a useful fact, an impression, a question, a small aside, what the scene brings to mind. When a shot goes on, stay with it and say what comes to mind next.
+- Let each caption lead to the next, so together they read as one story. Do not repeat a line or an idea you already used, and vary how the sentences end.
+- Go beyond naming what is visible, and prefer concrete words over stock phrases such as "magnificent" or "beautiful scenery".
 - Natural native phrasing, one speech style throughout.
-- 2 to 4 seconds each, at most ${cjk ? 16 : 36} characters including spaces, no emoji, hashtags or line breaks.
-- Follow the video to its end, not only its beginning.
+- Easy to read at a glance: 2 to 5 seconds each, at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
 - Fit what is on screen at that time, in order, never overlapping, none ending after ${opts.seconds.toFixed(1)}.
 - Leave out any fact you are not sure of, above all dates and centuries. Thoughts and impressions are welcome, but never make up things that happened: what the creator did, ate, touched, smelled or heard, who they were with, or events that are not shown.
 - Do not describe or comment on people's identity or looks.
