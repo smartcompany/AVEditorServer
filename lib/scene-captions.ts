@@ -87,7 +87,6 @@ export function dropRepeats(cues: CaptionCue[]): CaptionCue[] {
  * and the clips, so what to do with it is written as "if there is audio". */
 function buildPrompt(opts: {
   seconds: number;
-  frameSeconds: SceneFrameSeconds;
   language: string;
   tone: SceneTone;
   focus: string;
@@ -99,7 +98,7 @@ Follow it for what the captions focus on and how they speak. Every rule below st
 `
     : "";
   const cjk = ["ko", "ja", "zh"].includes(opts.language);
-  return `You write on-screen captions for a short video. It may or may not have audio; if it has audio, watch and listen, and use the two together. The frames are ${opts.frameSeconds === 1 ? "1 per second" : `1 every ${opts.frameSeconds} seconds`}, ${opts.seconds.toFixed(1)} s in total.
+  return `You write on-screen captions for a short video. It may or may not have audio; if it has audio, watch and listen, and use the two together. It is ${opts.seconds.toFixed(1)} s long. You see still pictures taken from it at even steps; those steps are not its rhythm, its shots and what is said are.
 Write in ${LANGUAGE_NAMES[opts.language]}${opts.language === "zh" ? " (Simplified)" : ""}: every caption and the place, even though the voice below gives examples for other languages.
 Voice: ${TONES[opts.tone]}
 ${focus}
@@ -108,14 +107,15 @@ First fill "place": the specific landmark or place, as country + commonly used $
 - Without one: never name or guess the place, country, era or history in the captions.
 Then go through the whole video and fill "moments", in order, one line per shot, and within a long shot a new line when the camera has turned to something clearly different: the second it appears, what is seen, if there is audio what is heard at that time (what people are saying, in short, or a sound that tells something; leave out mere noise), then " > ", then what a curious friend would say about it: something odd, a small detail, a comparison, a question, a wish, a practical tip.
 How to write "cues":
-- Write like a person captioning their own video for friends: follow the whole story and talk along with it from beginning to end, without long silences. There is no number to reach.
+- Write like a person captioning their own video for friends: follow the whole story and talk along with it from beginning to end. There is no number to reach.
 - If people talk, first understand what they are saying, then write captions that go with it: react to it, add what it leaves out, or give the background. Viewers hear the words themselves, so do not write them down or repeat them.
 - If nobody talks, go by the picture, and by the sounds of the place if there are any.
 - Write the part after " > ", not the part before it. Viewers see the mountain; "a snowy mountain" or "the mountain is pretty" tells them nothing. "Who carried snow boots up here?" or "The snow is winning against spring" does. (These only show the difference; write your own.)
-- A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. A shot of up to 5 seconds gets one caption. A longer one gets more, each with its own thought: another detail, a question, what comes next.
+- A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. While the camera stays on one thing, go on with a new thought when there is one: another detail, a question, what comes next.
+- Give each caption the time it needs, as a person would: a quick remark goes by fast, a fuller thought or a view worth taking in stays longer, always long enough to read with ease. Let some follow closely and leave a breath before others, so the timing never feels like a metronome.
 - Let each caption lead to the next, so together they read as one story. Do not repeat a line or an idea you already used, and vary how the sentences end.
 - Natural native phrasing, one speech style throughout.
-- Easy to read: each one stays up 3 to 5 seconds and is a complete thought, at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
+- Easy to read: each one is a complete thought, at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
 - Fit what is on screen at that time, in order, never overlapping, none ending after ${opts.seconds.toFixed(1)}.
 - Leave out any fact you are not sure of, above all dates, centuries and the season. Mention a sound only when you clearly hear it, and what someone said only when you clearly understood it; if there is no audio, never mention music, voices or sounds. Thoughts and impressions are welcome, but never make up things that happened: what the creator did, ate, touched, smelled or heard, who they were with, or events that are not shown. Speak about what is seen and heard, not about what the creator did.
 - Do not describe or comment on people's identity or looks.
