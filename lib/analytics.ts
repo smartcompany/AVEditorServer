@@ -69,6 +69,8 @@ export const ANALYTICS_EVENTS = [
   "export_started",
   "export_completed",
   "export_failed",
+  "export_restarted",
+  "export_copy_failed",
   "youtube_upload_started",
   "youtube_upload_completed",
   "youtube_upload_failed",
