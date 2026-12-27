@@ -1,5 +1,5 @@
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { FUNNEL, buildRetention, fetchEvents, resolveBaseline, windowStart } from "@/lib/retention";
+import { FUNNEL, buildCrashes, buildRetention, fetchEvents, resolveBaseline, windowStart } from "@/lib/retention";
 import { hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -39,6 +39,7 @@ export async function GET(request: Request) {
         rows: rows.length,
         steps: FUNNEL,
         ...report,
+        crashes: buildCrashes(rows),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

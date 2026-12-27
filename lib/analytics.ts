@@ -14,6 +14,7 @@ export const ANALYTICS_EVENTS = [
   "screen_view",
   "screen_exit",
   "error_shown",
+  "app_crash",
   // home / import
   "media_pick_open",
   "media_pick_cancel",

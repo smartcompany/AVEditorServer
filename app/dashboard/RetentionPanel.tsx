@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CohortHeatmap, RetentionCurve, type CurvePoint } from "./RetentionCharts";
+import type { CrashReport } from "@/lib/retention";
+
+import CrashPanel from "./CrashPanel";
 import { ui } from "./ui";
 
 type Count = { key: string; count: number };
@@ -70,6 +73,7 @@ type Report = {
     lastActionWithoutExport: Count[];
   };
   errors: Count[];
+  crashes: CrashReport;
   screens: { screen: string; views: number; medianS: number }[];
 };
 
@@ -185,6 +189,8 @@ export default function RetentionPanel({ days, from }: { days: number; from: str
         !error ? <p style={ui.muted}>불러오는 중…</p> : null
       ) : (
         <>
+          <CrashPanel crashes={data.crashes} />
+
           <div style={ui.panel}>
             <h3 style={{ ...ui.h3, marginTop: 0 }}>단계별 도달 (기기 수 · 첫 실행 대비)</h3>
             <table style={ui.table}>

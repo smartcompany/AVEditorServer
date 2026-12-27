@@ -185,6 +185,62 @@ function bump(map: Map<string, number>, key: string, by = 1) {
   map.set(key, (map.get(key) ?? 0) + by);
 }
 
+/** Most crashes listed, and how many actions before each. */
+const CRASH_ROWS = 50;
+const CRASH_STEPS = 6;
+
+export type CrashReport = {
+  total: number;
+  /** Those that closed the app; the others were errors nobody caught. */
+  closed: number;
+  devices: number;
+  /** Newest first. */
+  list: {
+    at: string;
+    install: string;
+    platform: string | null;
+    version: string | null;
+    kind: "closed" | "error";
+    screen: string | null;
+    detail: string | null;
+    before: string[];
+  }[];
+};
+
+/** `app_crash` rows of every install (not only new ones). [rows] oldest first. */
+export function buildCrashes(rows: EventRow[]): CrashReport {
+  const recent = new Map<string, string[]>();
+  const all: CrashReport["list"] = [];
+  for (const row of rows) {
+    const steps = recent.get(row.install_id) ?? [];
+    if (row.event !== "app_crash") {
+      if (PASSIVE_EVENTS.has(row.event)) continue;
+      steps.push(row.event);
+      if (steps.length > CRASH_STEPS) steps.shift();
+      recent.set(row.install_id, steps);
+      continue;
+    }
+    const props = row.props ?? {};
+    all.push({
+      at: row.created_at,
+      install: row.install_id,
+      platform: row.platform,
+      // A crash that closed the app is sent by the next run, maybe a newer app.
+      version: str(props.version) ?? row.app_version,
+      kind: props.kind === "closed" ? "closed" : "error",
+      screen: str(props.scr),
+      detail: str(props.msg) ?? str(props.error),
+      before: [...steps],
+    });
+  }
+  return {
+    total: all.length,
+    closed: all.filter((c) => c.kind === "closed").length,
+    devices: new Set(all.map((c) => c.install)).size,
+    list: all.reverse().slice(0, CRASH_ROWS),
+  };
+}
+
 export type RetentionReport = ReturnType<typeof buildRetention>;
 
 /**

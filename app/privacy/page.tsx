@@ -208,8 +208,10 @@ export default function PrivacyPage() {
         <p>
           If the app crashes, <strong>Firebase Crashlytics</strong> sends a crash
           report (stack trace, device model, operating system and app version, and
-          an installation identifier) so we can fix the problem. Crash reports do
-          not include your videos or text.
+          an installation identifier) so we can fix the problem. The usage
+          data above also notes that a crash happened, the kind of error, and
+          the screen and action before it. Crash reports do not include your
+          videos or text.
         </p>
       </Section>
 
