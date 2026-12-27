@@ -14,9 +14,11 @@ export const SCENE_API_EVENT = "scene_captions_api";
 export const SCENE_MAX_SECONDS = 180;
 /** Usually under 2 MB; Vercel itself stops at 4.5 MB. */
 export const SCENE_MAX_BYTES = 4 * 1024 * 1024;
-/** Most cost is the text written, so the number of captions is capped:
- * one about every 4 s of the longest video. */
+/** Safety limit only, for a runaway answer. The prompt names no number: given
+ * one, the model repeats itself to reach it. */
 const MAX_CUES = 45;
+/** Captions sharing this much of their letter pairs say the same thing. */
+const REPEAT_SIMILARITY = 0.7;
 
 /** A lite model: gemini-3.8-flash named places better but doubles in price
  * on 2027-01-01. The prompt asks it to leave out what it isn't sure of. */
@@ -59,9 +61,25 @@ export function isSceneLanguage(v: string | null): v is string {
   return v !== null && Object.hasOwn(LANGUAGE_NAMES, v);
 }
 
-/** Captions that fill [seconds] at about 4 s each, pauses included. */
-function cueTarget(seconds: number): number {
-  return Math.min(MAX_CUES, Math.max(1, Math.round(seconds / 4)));
+function letterPairs(text: string): Set<string> {
+  const letters = Array.from(text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
+  if (letters.length < 2) return new Set(letters);
+  return new Set(letters.slice(1).map((c, i) => letters[i] + c));
+}
+
+/** Leaves out captions that nearly repeat an earlier one. */
+export function dropRepeats(cues: CaptionCue[]): CaptionCue[] {
+  const kept: { cue: CaptionCue; pairs: Set<string> }[] = [];
+  for (const cue of cues) {
+    const pairs = letterPairs(cue.text);
+    const repeats = kept.some((k) => {
+      const shared = [...pairs].filter((x) => k.pairs.has(x)).length;
+      const total = pairs.size + k.pairs.size;
+      return total > 0 && (2 * shared) / total >= REPEAT_SIMILARITY;
+    });
+    if (!repeats) kept.push({ cue, pairs });
+  }
+  return kept.map((k) => k.cue);
 }
 
 function buildPrompt(opts: {
@@ -85,14 +103,20 @@ ${focus}
 First fill "place": the specific landmark or place, as country + commonly used ${LANGUAGE_NAMES[opts.language]} name, correctly spelled, only when distinctive things in the picture make you certain. Ordinary streets, rooms, trees, beaches or food are not enough: then leave it an empty string. A wrong name is much worse than no name.
 - With a place: say its name once and use one to three well-established facts about it.
 - Without one: never name or guess the place, country, era or history in the captions.
-How to write:
+Then watch the whole video before writing anything and fill "moments": how it goes from beginning to end, in order, a few words each. What is it about, what changes, what is easy to miss? List each thing once, however long it stays on screen.
+How to write "cues":
+- Work like a person editing their own video: read the moments as one story, decide what is worth saying, and put captions where they help that story. There is no number to reach.
+- Captions can also carry a thought of your own: an impression, a question, a small aside, what the scene brings to mind. When a shot goes on, that is a good place for one.
+- Every caption adds something new. Never say the same thing, idea or mood again, not even in other words.
+- Do not use the same noun, adjective or opening word in two captions, except where the place itself needs it, and do not end two captions in a row the same way: mix statements, questions and short phrases within the voice.
+- Say something only this video could have. A line that would fit any travel video ("a relaxing time", "a moment to remember") is not worth a caption.
 - The first caption is a hook, the last one a closing thought, and the ones between move the story on.
 - Viewers already see the picture: do not just describe it. Avoid clichés such as "magnificent", "beautiful scenery", "frozen in time".
 - Natural native phrasing, one speech style throughout.
 - 2 to 4 seconds each, at most ${cjk ? 16 : 36} characters including spaces, no emoji, hashtags or line breaks.
-- Cover the whole video, spread evenly from 0 to ${opts.seconds.toFixed(1)} with pauses of at most 3 seconds, the last caption within the final 4 seconds: about ${cueTarget(opts.seconds)} captions.
+- Follow the video to its end, not only its beginning.
 - Fit what is on screen at that time, in order, never overlapping, none ending after ${opts.seconds.toFixed(1)}.
-- Leave out any fact you are not sure of, above all dates and centuries. Never invent what the creator did, touched, smelled, heard or felt, or events that are not shown.
+- Leave out any fact you are not sure of, above all dates and centuries. Thoughts and impressions are welcome, but never make up things that happened: what the creator did, ate, touched, smelled or heard, who they were with, or events that are not shown.
 - Do not describe or comment on people's identity or looks.
 Times are seconds from the start. Language of every caption: ${LANGUAGE_NAMES[opts.language]}.`;
 }
@@ -101,6 +125,7 @@ const CUES_SCHEMA = {
   type: "OBJECT",
   properties: {
     place: { type: "STRING" },
+    moments: { type: "ARRAY", items: { type: "STRING" } },
     cues: {
       type: "ARRAY",
       items: {
@@ -114,9 +139,9 @@ const CUES_SCHEMA = {
       },
     },
   },
-  required: ["place", "cues"],
-  // The place is settled before the captions are written.
-  propertyOrdering: ["place", "cues"],
+  required: ["place", "moments", "cues"],
+  // The place and what differs on screen are settled before the captions.
+  propertyOrdering: ["place", "moments", "cues"],
 };
 
 export async function writeSceneCaptions(opts: {
@@ -139,14 +164,15 @@ export async function writeSceneCaptions(opts: {
     // Without it Gemini reads every frame of a 2 s clip twice.
     fps: 1 / opts.frameSeconds,
   });
-  const cues = parseCues(json.cues, opts.seconds).slice(0, MAX_CUES);
+  const written = parseCues(json.cues, opts.seconds).slice(0, MAX_CUES);
+  const cues = dropRepeats(written);
   // One caption at a time on screen.
   for (let i = 0; i < cues.length - 1; i++) {
     cues[i].end = Math.min(cues[i].end, cues[i + 1].start);
   }
   const shown = cues.filter((c) => c.end > c.start);
   console.log(
-    `[scene] ${usage.model} ${opts.seconds.toFixed(1)}s every=${opts.frameSeconds}s lang=${opts.language} tone=${opts.tone} focus=${opts.focus ? "yes" : "no"} place=${json.place ? "yes" : "no"} cues=${shown.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+    `[scene] ${usage.model} ${opts.seconds.toFixed(1)}s every=${opts.frameSeconds}s lang=${opts.language} tone=${opts.tone} focus=${opts.focus ? "yes" : "no"} place=${json.place ? "yes" : "no"} cues=${shown.length} repeats=${written.length - cues.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   if (shown.length === 0) throw new CaptionError("upstream_empty", 502);
   return { cues: shown, usage };
