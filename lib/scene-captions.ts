@@ -83,13 +83,57 @@ export function dropRepeats(cues: CaptionCue[]): CaptionCue[] {
   return kept.map((k) => k.cue);
 }
 
-/** One prompt for every video. Whether it carries audio is up to the dashboard
- * and the clips, so what to do with it is written as "if there is audio". */
+/** Seconds to notice a caption, before reading starts. */
+const NOTICE_SECONDS = 1.2;
+/** Unhurried reading: Hangul, kana and Chinese characters carry more each. */
+const SECONDS_PER_WIDE_LETTER = 0.13;
+const SECONDS_PER_LETTER = 0.065;
+/** A caption may come this much after its moment (the space between frames);
+ * later than that it would be about a picture that is gone. */
+const MAX_DELAY_SECONDS = 2;
+
+function readingSeconds(text: string): number {
+  let seconds = NOTICE_SECONDS;
+  for (const c of text) {
+    seconds += /[\p{sc=Hangul}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(c)
+      ? SECONDS_PER_WIDE_LETTER
+      : SECONDS_PER_LETTER;
+  }
+  return seconds;
+}
+
+/** The model knows when a caption belongs, not how long it takes to read: its
+ * times fall on an even grid or run on long after the caption has been read.
+ * So each stays exactly as long as reading takes. One that comes while the
+ * last is still being read waits for it, or is left out if the wait is long
+ * or the video ends first. */
+export function timeCues(cues: CaptionCue[], seconds: number): CaptionCue[] {
+  const timed: CaptionCue[] = [];
+  let free = 0;
+  for (const cue of cues) {
+    const reading = readingSeconds(cue.text);
+    // Near the end of the video it starts a little early, to be readable.
+    const start = Math.max(Math.min(cue.start, seconds - reading), free);
+    const end = start + reading;
+    if (start - cue.start > MAX_DELAY_SECONDS) continue;
+    // The first one always stays, however short the video.
+    if (end > seconds + 0.01 && timed.length > 0) continue;
+    const round = (v: number) => Math.round(v * 10) / 10;
+    timed.push({ ...cue, start: round(start), end: round(Math.min(end, seconds)) });
+    free = end;
+  }
+  return timed;
+}
+
+/** One prompt for every video: its first lines say whether this one has audio
+ * (left to find out by itself, the model imagines music), and what to do with
+ * it is written as "if there is audio". */
 function buildPrompt(opts: {
   seconds: number;
   language: string;
   tone: SceneTone;
   focus: string;
+  sound: boolean;
 }): string {
   const focus = opts.focus
     ? `
@@ -98,7 +142,7 @@ Follow it for what the captions focus on and how they speak. Every rule below st
 `
     : "";
   const cjk = ["ko", "ja", "zh"].includes(opts.language);
-  return `You write on-screen captions for a short video. It may or may not have audio; if it has audio, watch and listen, and use the two together. It is ${opts.seconds.toFixed(1)} s long. You see still pictures taken from it at even steps; those steps are not its rhythm, its shots and what is said are.
+  return `You write on-screen captions for a short video. ${opts.sound ? "This video has audio: watch and listen, and use the two together." : "This video has no audio."} It is ${opts.seconds.toFixed(1)} s long. You see still pictures taken from it at even steps; those steps are not its rhythm, its shots and what is said are.
 Write in ${LANGUAGE_NAMES[opts.language]}${opts.language === "zh" ? " (Simplified)" : ""}: every caption and the place, even though the voice below gives examples for other languages.
 Voice: ${TONES[opts.tone]}
 ${focus}
@@ -112,7 +156,7 @@ How to write "cues":
 - If nobody talks, go by the picture, and by the sounds of the place if there are any.
 - Write the part after " > ", not the part before it. Viewers see the mountain; "a snowy mountain" or "the mountain is pretty" tells them nothing. "Who carried snow boots up here?" or "The snow is winning against spring" does. (These only show the difference; write your own.)
 - A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. While the camera stays on one thing, go on with a new thought when there is one: another detail, a question, what comes next.
-- Give each caption the time it needs, as a person would: a quick remark goes by fast, a fuller thought or a view worth taking in stays longer, always long enough to read with ease. Let some follow closely and leave a breath before others, so the timing never feels like a metronome.
+- Write the text first, then time it: it comes when its moment appears and goes once it has been read with ease, even when the same view goes on. Longer texts stay longer, short ones less. The picture may be without a caption until there is something new to say, so the timing follows the video and never feels like a metronome.
 - Let each caption lead to the next, so together they read as one story. Do not repeat a line or an idea you already used, and vary how the sentences end.
 - Natural native phrasing, one speech style throughout.
 - Easy to read: each one is a complete thought, at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
@@ -132,11 +176,13 @@ const CUES_SCHEMA = {
       items: {
         type: "OBJECT",
         properties: {
+          text: { type: "STRING" },
           start: { type: "NUMBER" },
           end: { type: "NUMBER" },
-          text: { type: "STRING" },
         },
-        required: ["start", "end", "text"],
+        required: ["text", "start", "end"],
+        // Words first: with the times first they fall on an even grid.
+        propertyOrdering: ["text", "start", "end"],
       },
     },
   },
@@ -169,11 +215,7 @@ export async function writeSceneCaptions(opts: {
   });
   const written = parseCues(json.cues, opts.seconds).slice(0, MAX_CUES);
   const cues = dropRepeats(written);
-  // One caption at a time on screen.
-  for (let i = 0; i < cues.length - 1; i++) {
-    cues[i].end = Math.min(cues[i].end, cues[i + 1].start);
-  }
-  const shown = cues.filter((c) => c.end > c.start);
+  const shown = timeCues(cues, opts.seconds).filter((c) => c.end > c.start);
   console.log(
     `[scene] ${usage.model} ${opts.seconds.toFixed(1)}s every=${opts.frameSeconds}s lang=${opts.language} tone=${opts.tone} focus=${opts.focus ? "yes" : "no"} sound=${opts.sound ? "yes" : "no"} place=${json.place ? "yes" : "no"} cues=${shown.length} repeats=${written.length - cues.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
