@@ -103,16 +103,16 @@ ${focus}
 First fill "place": the specific landmark or place, as country + commonly used ${LANGUAGE_NAMES[opts.language]} name, correctly spelled, only when distinctive things in the picture make you certain. Ordinary streets, rooms, trees, beaches or food are not enough: then leave it an empty string. A wrong name is much worse than no name.
 - With a place: say its name once and use one to three well-established facts about it.
 - Without one: never name or guess the place, country, era or history in the captions.
-Then watch the whole video and fill "moments": how it goes from beginning to end, in order, a few words each, with what each part makes you notice, wonder or feel.
+Then watch the whole video and fill "moments", in order, one line per shot, and within a long shot a new line when the camera has turned to something clearly different: the second it appears, what is seen, then " > ", then what a curious friend would say about it: something odd, a small detail, a comparison, a question, a wish, a practical tip.
 How to write "cues":
 - Write like a person captioning their own video for friends: follow the whole story and talk along with it from beginning to end, without long silences. There is no number to reach.
-- Mix freely: something worth noticing, a useful fact, an impression, a question, a small aside, what the scene brings to mind. When a shot goes on, stay with it and say what comes to mind next.
+- Write the part after " > ", not the part before it. Viewers see the mountain; "a snowy mountain" or "the mountain is pretty" tells them nothing. "Who carried snow boots up here?" or "The snow is winning against spring" does. (These only show the difference; write your own.)
+- A caption starts at the second its moment appears and is about that picture, never about the one before or after. A shot of up to 5 seconds gets one caption. A longer one gets more, each with its own thought: another detail, a question, what comes next.
 - Let each caption lead to the next, so together they read as one story. Do not repeat a line or an idea you already used, and vary how the sentences end.
-- Go beyond naming what is visible, and prefer concrete words over stock phrases such as "magnificent" or "beautiful scenery".
 - Natural native phrasing, one speech style throughout.
-- Easy to read at a glance: 2 to 5 seconds each, at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
+- Easy to read: each one stays up 3 to 5 seconds and is a complete thought, at most ${cjk ? 22 : 48} characters including spaces, no emoji, hashtags or line breaks.
 - Fit what is on screen at that time, in order, never overlapping, none ending after ${opts.seconds.toFixed(1)}.
-- Leave out any fact you are not sure of, above all dates and centuries. Thoughts and impressions are welcome, but never make up things that happened: what the creator did, ate, touched, smelled or heard, who they were with, or events that are not shown.
+- Leave out any fact you are not sure of, above all dates, centuries and the season. The video is silent: do not mention music or sounds. Thoughts and impressions are welcome, but never make up things that happened: what the creator did, ate, touched, smelled or heard, who they were with, or events that are not shown. Speak about what is seen, not about what the creator did.
 - Do not describe or comment on people's identity or looks.
 Times are seconds from the start. Language of every caption: ${LANGUAGE_NAMES[opts.language]}.`;
 }
