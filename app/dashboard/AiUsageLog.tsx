@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import type { AdProfit } from "@/lib/ad-profit";
+
+import AdProfitPanel, { profitColor } from "./AdProfitPanel";
+import { signedUsd, usd } from "./money";
 import { ui } from "./ui";
 
 type Paid = "ad" | "credits" | "pass" | "free" | "run";
@@ -22,6 +26,7 @@ type Call = {
   refundedCredits: number;
   results: number;
   language: string | null;
+  sound: boolean;
   debug: boolean;
 };
 
@@ -46,6 +51,7 @@ type UsageData = {
   calls: Call[];
   callCount: number;
   users: User[];
+  adProfit: AdProfit;
   truncated: boolean;
 };
 
@@ -165,6 +171,8 @@ export default function AiUsageLog({ days }: { days: number }) {
             </div>
           )}
 
+          <AdProfitPanel profit={data.adProfit} label={label} />
+
           <h3 style={ui.h3}>사용자별 ({data.users.length}명, 비용 많은 순)</h3>
           {data.users.length === 0 ? (
             <p style={ui.muted}>기록이 없습니다.</p>
@@ -179,6 +187,7 @@ export default function AiUsageLog({ days }: { days: number }) {
                     <th style={ui.th}>호출</th>
                     <th style={ui.th}>크레딧</th>
                     <th style={ui.th}>예상 비용</th>
+                    <th style={ui.th}>광고 손익</th>
                     <th style={ui.th}>마지막</th>
                   </tr>
                 </thead>
@@ -211,6 +220,7 @@ export default function AiUsageLog({ days }: { days: number }) {
                       <td style={ui.td}>{u.calls.toLocaleString()}</td>
                       <td style={ui.td}>{u.credits.toLocaleString()}</td>
                       <td style={ui.td}>{usd(u.costUsd)}</td>
+                      <ProfitCell value={data.adProfit.byUser[u.installId]?.profitUsd} />
                       <td style={ui.td}>{when(u.last)}</td>
                     </tr>
                   ))}
@@ -249,7 +259,10 @@ export default function AiUsageLog({ days }: { days: number }) {
                         {when(c.at)}
                         {c.debug && <div style={ui.muted}>디버그</div>}
                       </td>
-                      <td style={ui.td}>{label(c.action)}</td>
+                      <td style={ui.td}>
+                        {label(c.action)}
+                        {c.sound && <div style={ui.muted}>소리 포함</div>}
+                      </td>
                       <td
                         style={{ ...ui.td, cursor: "pointer" }}
                         onClick={() => pickUser(c.installId)}
@@ -286,7 +299,7 @@ export default function AiUsageLog({ days }: { days: number }) {
           )}
           <p style={ui.muted}>
             서버가 AI 호출마다 한 줄씩 기록합니다(앱이 보낸 값이 아님). 시간은 이 브라우저 기준입니다.
-            {data.truncated ? " 기간 내 기록이 2만 건을 넘어 최근 2만 건만 봅니다." : ""}
+            {data.truncated ? " 기록이 너무 많아 일부만 봅니다. 기간을 줄여 주세요." : ""}
           </p>
         </>
       )}
@@ -294,14 +307,14 @@ export default function AiUsageLog({ days }: { days: number }) {
   );
 }
 
+/** Ad income minus AI cost; "-" when none of the user's ads or calls count. */
+function ProfitCell({ value }: { value: number | undefined }) {
+  if (value === undefined) return <td style={ui.td}>-</td>;
+  return <td style={{ ...ui.td, color: profitColor(value) }}>{signedUsd(value)}</td>;
+}
+
 function when(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-function usd(v: number): string {
-  if (v === 0) return "$0";
-  if (v < 0.01) return `$${v.toFixed(4)}`;
-  return `$${v.toFixed(2)}`;
 }

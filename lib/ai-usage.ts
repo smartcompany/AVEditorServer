@@ -62,6 +62,8 @@ export type AiUsageCall = {
   /** Result size (captions: number of cues). */
   results: number;
   language: string | null;
+  /** Scene captions sent with the video's sound. */
+  sound: boolean;
   debug: boolean;
 };
 
@@ -93,6 +95,7 @@ export function toAiUsageCall(row: AiUsageEventRow): AiUsageCall {
     refundedCredits: num(p.refunded_credits),
     results: num(p.cues),
     language: str(p.language),
+    sound: p.sound === true,
     debug: p.debug === true,
   };
 }

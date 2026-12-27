@@ -1,18 +1,20 @@
 import {
+  AD_PROFIT_EVENTS,
+  fetchAdRevenueStarts,
+  summarizeAdProfit,
+} from "@/lib/ad-profit";
+import {
   AI_ACTIONS,
   AI_USAGE_EVENTS,
   summarizeByUser,
   toAiUsageCall,
-  type AiUsageEventRow,
 } from "@/lib/ai-usage";
-import { EVENTS_TABLE } from "@/lib/analytics";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
+import { fetchEvents } from "@/lib/retention";
+import { hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const ROW_LIMIT = 20000;
 
 /**
  * GET /api/ai-usage — per-call AI usage log for the dashboard.
@@ -20,7 +22,8 @@ const ROW_LIMIT = 20000;
  * Query: `days` (1–365, default 30), `action` (e.g. `auto_captions`; omitted =
  * all), `install` (one install id), `debug=0` to leave out debug builds,
  * `limit` (calls listed, 1–1000, default 200). Returns the newest calls, a
- * per-user summary over the whole range, and totals per action.
+ * per-user summary over the whole range, totals per action, and ad income
+ * against AI cost (`adProfit`).
  */
 export async function GET(request: Request) {
   if (!(await authorizeDashboard(request))) {
@@ -38,26 +41,25 @@ export async function GET(request: Request) {
   const withDebug = q.get("debug") !== "0";
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
 
-  let query = getSupabaseAdmin()
-    .from(EVENTS_TABLE)
-    .select("created_at, install_id, platform, app_version, event, props")
-    .in("event", AI_USAGE_EVENTS)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(ROW_LIMIT);
-  if (install) query = query.eq("install_id", install);
-  const { data, error } = await query;
-  if (error) {
+  let usage, ads, starts;
+  try {
+    [usage, ads, starts] = await Promise.all([
+      fetchEvents({ since, install, events: AI_USAGE_EVENTS }),
+      fetchEvents({ since, install, events: AD_PROFIT_EVENTS }),
+      fetchAdRevenueStarts(),
+    ]);
+  } catch (e) {
     return Response.json(
-      { error: "query_failed", message: error.message },
+      { error: "query_failed", message: e instanceof Error ? e.message : String(e) },
       { status: 500 },
     );
   }
 
-  const rows = (data ?? []) as AiUsageEventRow[];
-  const calls = rows
-    .map(toAiUsageCall)
-    .filter((c) => (withDebug || !c.debug) && (!action || c.action === action));
+  const allCalls = usage.rows.map(toAiUsageCall);
+  // Newest first.
+  const calls = allCalls
+    .filter((c) => (withDebug || !c.debug) && (!action || c.action === action))
+    .reverse();
 
   const totals = new Map<string, { calls: number; costUsd: number; credits: number; users: Set<string> }>();
   for (const c of calls) {
@@ -84,7 +86,8 @@ export async function GET(request: Request) {
       calls: calls.slice(0, limit),
       callCount: calls.length,
       users: summarizeByUser(calls).slice(0, 500),
-      truncated: rows.length >= ROW_LIMIT,
+      adProfit: summarizeAdProfit(ads.rows, allCalls, starts, action),
+      truncated: usage.truncated || ads.truncated,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

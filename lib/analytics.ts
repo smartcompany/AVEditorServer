@@ -114,6 +114,7 @@ export const ANALYTICS_EVENTS = [
   "ad_shown",
   "ad_closed",
   "ad_failed",
+  "ad_revenue",
   "paywall_open",
   "paywall_catalog",
   "auto_captions_generated",

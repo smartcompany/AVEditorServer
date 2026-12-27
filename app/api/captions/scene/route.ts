@@ -9,6 +9,8 @@ import {
   refuseUsedFreeRun,
 } from "@/lib/captions-request";
 import { CaptionError } from "@/lib/gemini";
+import { isValidAppKey } from "@/lib/captions";
+import { getSceneConfig } from "@/lib/scene-config";
 import {
   SCENE_API_EVENT,
   SCENE_FEATURE_ID,
@@ -28,13 +30,32 @@ export const maxDuration = 60;
 const ALLOWED_TYPES = new Set(["video/mp4"]);
 
 /**
+ * GET /api/captions/scene — `{ sound }`: whether to send the clips' sound
+ * too (dashboard, 크레딧 · AI tab). The app asks before every run and sends
+ * pictures only when there is no answer.
+ */
+export async function GET(request: Request) {
+  if (!isValidAppKey(request.headers.get("x-app-key"))) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  try {
+    const { sound } = await getSceneConfig();
+    return NextResponse.json({ sound }, { headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    console.error("[scene] config read failed:", e);
+    return NextResponse.json({ error: "failed" }, { status: 503 });
+  }
+}
+
+/**
  * POST /api/captions/scene — captions written from what the video shows.
  *
  * Headers: `x-app-key`, `x-video-seconds`, `Content-Type: video/mp4`, and
- * `x-frame-seconds` (`1` when missing: apps before it sent 1 fps).
+ * `x-frame-seconds` (`1` when missing: apps before it sent 1 fps),
+ * `x-video-sound: 1` when the video carries the clips' sound.
  * Query: `lang` (caption language), `tone` (`info` | `mood` | `fun`), and
  * optional `focus` (the creator's request, e.g. "focus on the food").
- * Body: the small silent video (≤ 3 min). Returns `{ cues }` with
+ * Body: the small video (≤ 3 min). Returns `{ cues }` with
  * times in seconds. `x-pay` works as on /transcribe; credits are refunded
  * whenever no captions come back.
  */
@@ -60,6 +81,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad_options" }, { status: 400 });
   }
 
+  const sound = request.headers.get("x-video-sound") === "1";
+
   const refused = await refuseUsedFreeRun(request);
   if (refused) return refused;
   const charge = await chargeCredits(request, SCENE_FEATURE_ID, 1);
@@ -73,6 +96,7 @@ export async function POST(request: Request) {
       language,
       tone,
       focus,
+      sound,
     });
     await noteFreeRun(request, cues.length > 0);
     await recordUsage(request, SCENE_API_EVENT, SCENE_FEATURE_ID, {
@@ -82,6 +106,7 @@ export async function POST(request: Request) {
       results: cues.length,
       paidCredits: charge?.cost ?? 0,
       refundedCredits: 0,
+      sound,
     });
     return NextResponse.json(
       {

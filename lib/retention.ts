@@ -60,6 +60,8 @@ export async function fetchEvents(opts: {
   limit?: number;
   /** Only these event names. */
   events?: readonly string[];
+  /** Only this install id. */
+  install?: string | null;
 }): Promise<{ rows: EventRow[]; truncated: boolean }> {
   const db = getSupabaseAdmin();
   const limit = Math.min(opts.limit ?? MAX_ROWS, MAX_ROWS);
@@ -74,6 +76,7 @@ export async function fetchEvents(opts: {
       .range(from, Math.min(from + PAGE, limit) - 1);
     if (opts.platform) q = q.eq("platform", opts.platform);
     if (opts.events?.length) q = q.in("event", [...opts.events]);
+    if (opts.install) q = q.eq("install_id", opts.install);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
     rows.push(...((data ?? []) as EventRow[]));

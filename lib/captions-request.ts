@@ -173,6 +173,8 @@ export async function recordUsage(
     refundedCredits: number;
     /** A later call of a run paid on its first call. */
     runPart?: boolean;
+    /** Scene captions: the video was sent with its sound. */
+    sound?: boolean;
   },
 ) {
   if (!hasSupabaseConfig()) return;
@@ -204,6 +206,7 @@ export async function recordUsage(
           ...(usage.refundedCredits > 0
             ? { refunded_credits: usage.refundedCredits }
             : {}),
+          ...(usage.sound === undefined ? {} : { sound: usage.sound }),
           debug: h.get("x-app-debug") === "1",
         },
       });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import AiUsageLog from "./AiUsageLog";
 import { CaptionsCostPanel, type CaptionsApi } from "./AnalyticsTab";
+import SceneSoundPanel from "./SceneSoundPanel";
 import { ui } from "./ui";
 
 type Feature = {
@@ -267,6 +268,8 @@ export default function CreditsTab() {
           </p>
         )}
       </div>
+
+      <SceneSoundPanel />
 
       <div style={{ ...ui.split, gridTemplateColumns: "1fr 1fr", marginTop: 16 }}>
         <div style={ui.panel}>
