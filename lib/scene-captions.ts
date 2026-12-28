@@ -15,9 +15,11 @@ export const SCENE_API_EVENT = "scene_captions_api";
 export const SCENE_MAX_SECONDS = 180;
 /** Usually under 2 MB; Vercel itself stops at 4.5 MB. */
 export const SCENE_MAX_BYTES = 4 * 1024 * 1024;
-/** Safety limit only, for a runaway answer. The prompt names no number: given
- * one, the model repeats itself to reach it. */
-const MAX_CUES = 45;
+/** One caption per this many seconds, about. Without a number the model leaves
+ * long shots and the end of a long video empty; asked for notes on every few
+ * seconds first, it writes a caption for each picture. */
+const SECONDS_PER_CUE = 4;
+const MAX_CUES = Math.round(SCENE_MAX_SECONDS / SECONDS_PER_CUE);
 /** Captions sharing this much of their letter pairs say the same thing. */
 const REPEAT_SIMILARITY = 0.7;
 
@@ -148,6 +150,7 @@ Follow it for what the captions focus on and how they speak. Every rule below st
   const cjk = ["ko", "ja", "zh"].includes(opts.language);
   const every = opts.frameSeconds === 1 ? "second" : `${opts.frameSeconds} seconds`;
   const total = opts.seconds.toFixed(1);
+  const cueTarget = Math.max(1, Math.round(opts.seconds / SECONDS_PER_CUE));
   return `You write on-screen captions for a short video, ${total} s long.
 You do not get every frame of it: one picture was captured every ${every}, and the pictures were joined into a video as long as the original, so second 10 here is second 10 there. Each picture stands for the ${every} around it. The original moves smoothly in between, so judge it as continuous video: pictures that look alike are one shot going on, and a jump between two of them is not always a cut. The capture step is not a rhythm for the captions.
 ${opts.sound ? "This video has audio, the original sound without gaps: watch and listen, and use the two together." : "This video has no audio."}
@@ -157,13 +160,12 @@ ${focus}
 First fill "place": the specific landmark or place, as country + commonly used ${LANGUAGE_NAMES[opts.language]} name, correctly spelled, only when distinctive things in the picture, or people saying where they are (either one alone is enough), make you certain. Ordinary streets, rooms, trees, beaches or food are not enough: then leave it an empty string. A wrong name is much worse than no name.
 - With a place: say its name once and use one to three well-established facts about it.
 - Without one: never name or guess the place, country, era or history in the captions.
-Then go through the whole video and fill "moments", in order, one line per shot, and within a long shot a new line when the camera has turned to something clearly different: the second it appears, what is seen, if there is audio what is heard at that time (what people are saying, in short, or a sound that tells something; leave out mere noise), then " > ", then what a curious friend would say about it: something odd, a small detail, a comparison, a question, a wish, a practical tip.
 How to write "cues":
-- Write like a person captioning their own video for friends: follow the whole story and talk along with it from beginning to end. There is no number to reach.
+- Write like a person captioning their own video for friends: follow the whole story and talk along with it from beginning to end, about ${cueTarget} captions spread over the whole video.
 - If people talk, first understand what they are saying, then write captions that go with it: react to it, add what it leaves out, or give the background. Viewers hear the words themselves, so do not write them down or repeat them.
 - If nobody talks, go by the picture, and by the sounds of the place if there are any.
-- Write the part after " > ", not the part before it. Viewers see the mountain; "a snowy mountain" or "the mountain is pretty" tells them nothing. "Who carried snow boots up here?" or "The snow is winning against spring" does. (These only show the difference; write your own.)
-- A caption starts at the second its moment appears and is about that picture and anything heard with it, never about the one before or after. When the same shot goes on for long, talk about something in that picture you have not mentioned yet: another detail, or a question about it.
+- Write what a curious friend would say about the picture, not what is in it: something odd, a small detail, a comparison, a question, a wish, a practical tip. Viewers see the mountain; "a snowy mountain" or "the mountain is pretty" tells them nothing. "Who carried snow boots up here?" or "The snow is winning against spring" does. (These only show the difference; write your own.)
+- A caption starts at the second its picture appears and is about that picture and anything heard with it, never about the one before or after. When the same shot goes on for long, talk about something in that picture you have not mentioned yet: another detail, or a question about it.
 - Let the shots and what is said decide when each caption comes, not an even beat.
 - Let each caption lead to the next, so together they read as one story. Do not repeat a line or an idea you already used, and vary how the sentences end.
 - Natural native phrasing, one speech style throughout.
@@ -178,7 +180,6 @@ const CUES_SCHEMA = {
   type: "OBJECT",
   properties: {
     place: { type: "STRING" },
-    moments: { type: "ARRAY", items: { type: "STRING" } },
     cues: {
       type: "ARRAY",
       items: {
@@ -194,9 +195,9 @@ const CUES_SCHEMA = {
       },
     },
   },
-  required: ["place", "moments", "cues"],
-  // The place and what differs on screen are settled before the captions.
-  propertyOrdering: ["place", "moments", "cues"],
+  required: ["place", "cues"],
+  // The place is settled before the captions.
+  propertyOrdering: ["place", "cues"],
 };
 
 export async function writeSceneCaptions(opts: {
