@@ -121,6 +121,7 @@ function languageLabel(code: string): string {
 /** Short on purpose (the user's own words): a long list of rules made the
  * captions worse. Limits belong in the code below, not here. */
 function buildPrompt(opts: {
+  seconds: number;
   frameSeconds: SceneFrameSeconds;
   language: string;
   tone: SceneTone;
@@ -131,6 +132,7 @@ function buildPrompt(opts: {
   const lines = [
     "너는 영상에 들어갈 나레이션에 해당하는 자막을 만드는 전문가야.",
     `원본은 원래 영상 파일인데 전송 용량을 줄이기 위해 ${opts.frameSeconds}초 단위로 화면을 넣어 영상을 보낸다.`,
+    `보낸 영상의 길이는 ${opts.seconds.toFixed(1)}초로 원본과 같다. 시작 시간과 끝나는 시간은 화면 장수가 아니라 이 영상의 재생 시간으로 적어줘.`,
     "이 영상에 들어갈 나레이션에 해당하는 자막을 만들어줘.",
     "장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 한 장면이 길면 새로운 이야기를 더해서, 영상 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘.",
     "오디오 트랙이 있으면 오디오 트랙도 참고해서 판단해줘.",
