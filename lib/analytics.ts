@@ -43,6 +43,10 @@ export const ANALYTICS_EVENTS = [
   "auto_cut_made",
   "auto_cut_edit",
   "auto_cut_failed",
+  "auto_cut_ai_open",
+  "auto_cut_ai_start",
+  "auto_cut_ai_made",
+  "auto_cut_ai_failed",
   "auto_cut_themes_failed",
   // a cut of recent videos offered on Home
   "auto_cut_suggest_made",

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import {
+  type FreeRunKind,
   bootstrapAccount,
-  freeCaptionsUsed,
+  freeRunUsed,
   linkPhoneId,
 } from "@/lib/credit-accounts";
 import { costMap } from "@/lib/credits";
@@ -44,12 +45,18 @@ export async function POST(request: NextRequest) {
         console.error("[credits bootstrap] phone id:", e),
       );
     }
-    const freeUsed = await freeCaptionsUsed(deviceKey).catch((e) => {
-      console.error("[credits bootstrap] free captions:", e);
-      return false;
-    });
+    const used = (kind: FreeRunKind) =>
+      freeRunUsed(deviceKey, kind).catch((e) => {
+        console.error(`[credits bootstrap] ${kind}:`, e);
+        return false;
+      });
+    const [freeCaptionsUsed, freeAutoCutUsed] = await Promise.all([
+      used("free_captions"),
+      used("free_auto_cut"),
+    ]);
     return json({
-      freeCaptionsUsed: freeUsed,
+      freeCaptionsUsed,
+      freeAutoCutUsed,
       balance: account.balance,
       planTier: account.plan_tier,
       economy: costMap(plansConfig),

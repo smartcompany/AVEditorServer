@@ -7,6 +7,7 @@
  * `props.action = <id>` under one of AI_USAGE_EVENTS (or a new event name
  * added there).
  */
+import { AUTO_CUT_AI_API_EVENT, AUTO_CUT_AI_FEATURE_ID } from "@/lib/auto-cut-ai";
 import { CAPTIONS_API_EVENT } from "@/lib/captions";
 import { NARRATION_API_EVENT, NARRATION_FEATURE_ID } from "@/lib/narration";
 import { SCENE_API_EVENT, SCENE_FEATURE_ID } from "@/lib/scene-captions";
@@ -17,6 +18,7 @@ export type AiAction = { id: string; label: string };
 export const AI_ACTIONS: AiAction[] = [
   { id: "auto_captions", label: "자동 자막" },
   { id: SCENE_FEATURE_ID, label: "AI 장면 자막" },
+  { id: AUTO_CUT_AI_FEATURE_ID, label: "AI 자동 컷" },
   { id: NARRATION_FEATURE_ID, label: "AI 나레이션" },
 ];
 
@@ -24,6 +26,7 @@ export const AI_ACTIONS: AiAction[] = [
 export const AI_USAGE_EVENTS = [
   CAPTIONS_API_EVENT,
   SCENE_API_EVENT,
+  AUTO_CUT_AI_API_EVENT,
   NARRATION_API_EVENT,
 ];
 

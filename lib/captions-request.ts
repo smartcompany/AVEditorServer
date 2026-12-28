@@ -5,8 +5,9 @@ import { NextResponse } from "next/server";
 import { EVENTS_TABLE } from "@/lib/analytics";
 import { isValidAppKey } from "@/lib/captions";
 import {
-  freeCaptionsUsed,
-  recordFreeCaptions,
+  type FreeRunKind,
+  freeRunUsed,
+  recordFreeRun,
   refundFeature,
   spendFeature,
 } from "@/lib/credit-accounts";
@@ -93,7 +94,7 @@ export async function chargeCredits(
   }
 }
 
-/** The device key of a `x-pay: free` run (the phone's first captions);
+/** The device key of a `x-pay: free` run (the phone's first);
  * null when paid another way. */
 function freeRunKey(request: Request): string | null {
   if (request.headers.get("x-pay") !== "free" || !hasSupabaseConfig()) {
@@ -102,15 +103,17 @@ function freeRunKey(request: Request): string | null {
   return request.headers.get("x-install-id")?.trim() ?? "";
 }
 
-/** 402 `free_used` when the phone already had its free captions, else null. */
+/** 402 `free_used` when the phone already had its free run of [kind], else
+ * null. */
 export async function refuseUsedFreeRun(
   request: Request,
+  kind: FreeRunKind,
 ): Promise<NextResponse | null> {
   const key = freeRunKey(request);
   if (key === null) return null;
   if (!INSTALL_ID.test(key)) return fail("bad_install_id", 400);
   try {
-    return (await freeCaptionsUsed(key)) ? fail("free_used", 402) : null;
+    return (await freeRunUsed(key, kind)) ? fail("free_used", 402) : null;
   } catch (e) {
     // Better one free run too many than none for a new user.
     console.error("[captions] free run check failed:", e);
@@ -119,11 +122,15 @@ export async function refuseUsedFreeRun(
 }
 
 /** Notes a `x-pay: free` run that reached the AI. */
-export async function noteFreeRun(request: Request, gaveCaptions: boolean) {
+export async function noteFreeRun(
+  request: Request,
+  kind: FreeRunKind,
+  gaveResult: boolean,
+) {
   const key = freeRunKey(request);
   if (key === null) return;
   try {
-    await recordFreeCaptions(key, gaveCaptions);
+    await recordFreeRun(key, kind, gaveResult);
   } catch (e) {
     console.error("[captions] free run not noted:", e);
   }

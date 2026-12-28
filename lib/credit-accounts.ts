@@ -150,38 +150,44 @@ export async function linkPhoneId(
   if (error) throw error;
 }
 
-const FREE_CAPTIONS = "free_captions";
+/** AI features whose first run on a phone costs nothing, as the ledger notes
+ * them. Each is free once on its own. */
+export type FreeRunKind = "free_captions" | "free_auto_cut";
 
-/** Free runs that gave no captions before the free one counts as used (the
- * app's FirstFreeCaptions has the same number). */
-const FREE_CAPTIONS_TRIES = 3;
+/** Free runs that gave nothing before the free one counts as used (the
+ * app's FirstFreeRun has the same number). */
+const FREE_RUN_TRIES = 3;
 
-/** Whether this phone had its one free AI captions run. */
-export async function freeCaptionsUsed(deviceKey: string): Promise<boolean> {
+/** Whether this phone had its one free run of [kind]. */
+export async function freeRunUsed(
+  deviceKey: string,
+  kind: FreeRunKind,
+): Promise<boolean> {
   let empty = 0;
   for (const row of await deviceChain(deviceKey)) {
     const { data, error } = await getSupabaseAdmin()
       .from("aveditor_credit_ledger")
       .select("ref")
       .eq("account_id", row.id)
-      .eq("reason", FREE_CAPTIONS);
+      .eq("reason", kind);
     if (error) throw error;
     for (const { ref } of data as { ref: string | null }[]) {
       if (ref === "done") return true;
       empty++;
     }
   }
-  return empty >= FREE_CAPTIONS_TRIES;
+  return empty >= FREE_RUN_TRIES;
 }
 
-/** A free run was made; [gaveCaptions] uses it up at once. */
-export async function recordFreeCaptions(
+/** A free run was made; one that [gaveResult] uses it up at once. */
+export async function recordFreeRun(
   deviceKey: string,
-  gaveCaptions: boolean,
+  kind: FreeRunKind,
+  gaveResult: boolean,
 ): Promise<void> {
   const row =
     (await findDeviceRow(deviceKey)) ?? (await bootstrapAccount(deviceKey));
-  await ledger(row.id, 0, FREE_CAPTIONS, gaveCaptions ? "done" : "empty");
+  await ledger(row.id, 0, kind, gaveResult ? "done" : "empty");
 }
 
 export async function findAccountByUid(

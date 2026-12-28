@@ -279,17 +279,21 @@ async function main() {
       await accounts.bootstrapAccount("random-old");
       await accounts.linkPhoneId("random-old", PHONE);
       const before = total();
-      assert.equal(await accounts.freeCaptionsUsed("random-old"), false);
-      await accounts.recordFreeCaptions("random-old", false);
-      await accounts.recordFreeCaptions("random-old", false);
-      assert.equal(await accounts.freeCaptionsUsed(PHONE), false);
-      await accounts.recordFreeCaptions("random-old", true);
-      assert.equal(await accounts.freeCaptionsUsed(PHONE), true);
-      for (let i = 0; i < 3; i++) await accounts.recordFreeCaptions("music", false);
-      assert.equal(await accounts.freeCaptionsUsed("music"), true);
-      assert.equal(await accounts.freeCaptionsUsed("nobody"), false);
+      assert.equal(await accounts.freeRunUsed("random-old", "free_captions"), false);
+      await accounts.recordFreeRun("random-old", "free_captions", false);
+      await accounts.recordFreeRun("random-old", "free_captions", false);
+      assert.equal(await accounts.freeRunUsed(PHONE, "free_captions"), false);
+      await accounts.recordFreeRun("random-old", "free_captions", true);
+      assert.equal(await accounts.freeRunUsed(PHONE, "free_captions"), true);
+      for (let i = 0; i < 3; i++) await accounts.recordFreeRun("music", "free_captions", false);
+      assert.equal(await accounts.freeRunUsed("music", "free_captions"), true);
+      assert.equal(await accounts.freeRunUsed("nobody", "free_captions"), false);
+      // The free AI auto cut is a run of its own.
+      assert.equal(await accounts.freeRunUsed("music", "free_auto_cut"), false);
+      await accounts.recordFreeRun("music", "free_auto_cut", true);
+      assert.equal(await accounts.freeRunUsed("music", "free_auto_cut"), true);
       await accounts.linkFirebaseUid(PHONE, "A");
-      assert.equal(await accounts.freeCaptionsUsed(PHONE), true);
+      assert.equal(await accounts.freeRunUsed(PHONE, "free_captions"), true);
       assert.ok(total() >= before);
     },
     async "a purchase signed with a home-made key is refused"() {

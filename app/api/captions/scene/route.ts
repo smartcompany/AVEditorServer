@@ -83,7 +83,7 @@ export async function POST(request: Request) {
 
   const sound = request.headers.get("x-video-sound") === "1";
 
-  const refused = await refuseUsedFreeRun(request);
+  const refused = await refuseUsedFreeRun(request, "free_captions");
   if (refused) return refused;
   const charge = await chargeCredits(request, SCENE_FEATURE_ID, 1);
   if (charge instanceof NextResponse) return charge;
@@ -98,7 +98,7 @@ export async function POST(request: Request) {
       focus,
       sound,
     });
-    await noteFreeRun(request, cues.length > 0);
+    await noteFreeRun(request, "free_captions", cues.length > 0);
     await recordUsage(request, SCENE_API_EVENT, SCENE_FEATURE_ID, {
       ...usage,
       seconds,
@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     );
   } catch (e) {
     if (charge) await refundCharge(charge, SCENE_FEATURE_ID);
-    await noteFreeRun(request, false);
+    await noteFreeRun(request, "free_captions", false);
     if (e instanceof CaptionError) {
       return NextResponse.json({ error: e.code }, { status: e.status });
     }
