@@ -1,4 +1,5 @@
 import { getAutoCutThemes, putAutoCutThemes } from "@/lib/auto-cut-theme-store";
+import { BEAT_MOTIONS, BEAT_MOTIONS_VERSION } from "@/lib/beat-hits";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
 import { getEffectTiers } from "@/lib/effect-tier-store";
 import { VIDEO_EFFECTS, VIDEO_EFFECTS_VERSION, VIDEO_LOOKS } from "@/lib/video-effects";
@@ -17,9 +18,10 @@ export async function GET() {
     return Response.json(
       {
         // These numbers only ever go up, so the sum changes when any does.
-        version: catalog.version + VIDEO_EFFECTS_VERSION + version,
+        version: catalog.version + VIDEO_EFFECTS_VERSION + BEAT_MOTIONS_VERSION + version,
         items: catalog.items.filter((item) => !item.hidden),
         looks: VIDEO_LOOKS,
+        beatMotions: BEAT_MOTIONS,
         effects: VIDEO_EFFECTS.map((effect) => ({ ...effect, accessTier: tiers[effect.id] })),
       },
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },

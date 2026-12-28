@@ -56,8 +56,6 @@ export type AutoCutShot = {
   /** Seconds in the sent video. */
   start: number;
   end: number;
-  /** Another place or moment than the shot before: joined by a transition. */
-  newScene: boolean;
   /** Shown while the shot plays; "" = none. */
   text: string;
   /** Where the text covers nothing that matters. */
@@ -126,14 +124,19 @@ export function buildPrompt(opts: AutoCutRequest): string {
     .map((c, i) => `${i + 1}. ${c.photo ? "photo" : "video"} ${c.start.toFixed(1)}-${c.end.toFixed(1)}`)
     .join("\n");
   const themes = opts.themes
-    .map((t) => `- ${t.id}: ${t.titles.en}, ${t.musicGenre} music, shots of about ${(t.clipMs / 1000).toFixed(1)} s`)
+    .map((t) => {
+      const shots = t.timeline
+        ? `its ${t.timeline.scenes.length} shots last ${t.timeline.scenes.map((s) => (s.ms / 1000).toFixed(1)).join(", ")} s`
+        : `shots of about ${(t.clipMs / 1000).toFixed(1)} s`;
+      return `- ${t.id}: ${t.titles.en}, ${t.musicGenre} music, ${shots}`;
+    })
     .join("\n");
   const previous = opts.previous
     ? `
 They already have a version with theme "${opts.previous.theme}" and title «${opts.previous.title}» and want another one: open with a different shot, tell it from another angle and write a different title. Keep the theme only if no other fits.
 `
     : "";
-  return `You are a video editor. Someone picked the clips below and wants one short video of them, about ${targetSeconds(opts.seconds)} s long, that they are proud to post.
+  return `You are a video editor. Someone picked the clips below and wants one short video of them that they are proud to post.
 You get all of the footage as one silent video, ${opts.seconds.toFixed(1)} s long, the clips one after another. One picture was captured every ${every}, so each stands for the ${every} around it; the original moves smoothly in between.
 The clips, with their seconds in this video:
 ${clips}
@@ -147,7 +150,7 @@ Then "shots", in the order they play:
 - Choose moments where something is worth seeing: a face lighting up, an action at its peak, the food arriving, the view opening up. Leave out what is blurred, dark, blocked, shaky or nothing but waiting.
 - "start" and "end" are seconds in this video. Each shot stays inside one clip and is about as long as the theme says; a moment that needs time may take longer, never over ${MAX_SHOT_SECONDS} s, never under ${MIN_SHOT_SECONDS} s.
 - Never show the same moment twice, and do not put two shots next to each other that look the same. Use as many different clips as the length allows.
-- "newScene": true when the place, time or activity is another than in the shot before it, false when it goes on; false for the first. A transition is drawn only where it is true, so most are false.
+- A theme that lists the length of each shot is cut to its music: give one shot for each, in that order, as long as listed (${MIN_SHOT_SECONDS} s for shorter ones), as far as the footage has enough good moments. With any other theme the shots last about ${targetSeconds(opts.seconds)} s together: add up their lengths, and while they are shorter, add more good moments.
 - "text", in ${language}: a short line shown on that shot, at most ${textLimit(opts.language)} characters, or an empty string. Only about one shot in three gets one, never the first (the title is there), and only shots of 2 s or longer. Write what the person would say to a friend about it: a feeling, a small joke, a detail. Do not describe what everyone sees.
 - "textAt": "top" or "bottom", where the text covers no face, food or whatever the shot is about.
 Last "titleAt": "top", "center" or "bottom", where a big title covers nothing that matters in the first shot.
@@ -167,12 +170,11 @@ const PLAN_SCHEMA = {
         properties: {
           start: { type: "NUMBER" },
           end: { type: "NUMBER" },
-          newScene: { type: "BOOLEAN" },
           text: { type: "STRING" },
           textAt: { type: "STRING", enum: ["top", "bottom"] },
         },
-        required: ["start", "end", "newScene", "text", "textAt"],
-        propertyOrdering: ["start", "end", "newScene", "text", "textAt"],
+        required: ["start", "end", "text", "textAt"],
+        propertyOrdering: ["start", "end", "text", "textAt"],
       },
     },
     titleAt: { type: "STRING", enum: [...TITLE_PLACES] },
@@ -226,7 +228,6 @@ export function readShots(raw: unknown, clips: SentClip[], language: string): Au
       clip,
       start,
       end,
-      newScene: shots.length > 0 && item.newScene === true,
       text: shots.length === 0 ? "" : cleanLine(item.text, textLimit(language)),
       textAt: item.textAt === "top" ? "top" : "bottom",
     };

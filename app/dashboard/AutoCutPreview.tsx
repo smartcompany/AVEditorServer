@@ -2,23 +2,26 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  detectBeats,
+  fillTimeline,
   planLength,
   planPreview,
   shuffled,
-  type Beats,
   type PreviewClip,
 } from "@/lib/auto-cut-preview";
 import {
   autoCutThemeProblem,
   type AutoCutThemeItem,
+  type AutoCutTimeline,
 } from "@/lib/auto-cut-themes";
+import { beatPose } from "@/lib/beat-hits";
 import type { MusicTrackDto } from "@/lib/music";
 import { TransitionPainter } from "@/lib/transition-canvas";
 import type { TransitionItemDto } from "@/lib/transitions";
 import { paintVideoEffect } from "@/lib/video-effect-canvas";
 import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
+import AutoCutTimelineEditor from "./AutoCutTimelineEditor";
 import { LookFilter, SAMPLE_VIDEO } from "./LookFilter";
+import { fetchTrack, type Sound } from "./track-sound";
 import { ui } from "./ui";
 
 /** Short side of the drawn picture; shown at half of it. */
@@ -26,16 +29,19 @@ const SHORT_SIDE = 480;
 const FADE_OUT = 1.5;
 const FILTER_ID = "auto-cut-preview-look";
 
-type Music = { genre: string; track: MusicTrackDto; sound: AudioBuffer; beats: Beats | null };
+/** [source]: the genre or the track id it was asked for by. */
+type Music = Sound & { source: string; track: { id: string; title: string } };
 type Player = { audio: AudioContext; gain: GainNode; source: AudioBufferSourceNode | null };
 
 /** Plays [theme], unsaved changes included, the way the app would cut it. */
 export default function AutoCutPreview({
   theme,
   transitions,
+  onTimeline,
 }: {
   theme: AutoCutThemeItem;
   transitions: TransitionItemDto[];
+  onTimeline: (timeline: AutoCutTimeline) => void;
 }) {
   const [file, setFile] = useState<{ name: string; url: string } | null>(null);
   const [video, setVideo] = useState<{ length: number; w: number; h: number } | null>(null);
@@ -49,6 +55,7 @@ export default function AutoCutPreview({
   const first = useRef<HTMLVideoElement>(null);
   const second = useRef<HTMLVideoElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
+  const white = useRef<HTMLSpanElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const painter = useRef<TransitionPainter | null>(null);
   const player = useRef<Player | null>(null);
@@ -66,16 +73,25 @@ export default function AutoCutPreview({
       ]),
     [theme],
   );
-  const fitting = music?.genre === theme.musicGenre ? music : null;
+  const { timeline } = theme;
+  const source = timeline?.music.id ?? theme.musicGenre;
+  const fitting = music?.source === source ? music : null;
   const beats = fitting?.beats ?? null;
-  const clips = useMemo(
-    () => (problem || !video ? [] : planPreview(theme, video.length, beats && beats.period, seed)),
-    [theme, problem, video, beats, seed],
-  );
+  const clips = useMemo(() => {
+    if (problem || !video) return [];
+    return theme.timeline
+      ? fillTimeline(theme.timeline, video.length, seed)
+      : planPreview(theme, video.length, beats && beats.period, seed);
+  }, [theme, problem, video, beats, seed]);
+  /** Where in the song the video begins, in seconds. */
+  const musicStart = timeline ? timeline.music.startMs / 1000 : (beats?.first ?? 0);
   const length = planLength(clips);
   const look = VIDEO_LOOKS.find((item) => item.id === theme.lookId);
-  const effect = VIDEO_EFFECTS.find(
-    (item) => item.id === theme.effectId,
+  const spans = useMemo(
+    () =>
+      timeline?.effects ??
+      (theme.effectId ? [{ effectId: theme.effectId, startMs: 0, endMs: Infinity }] : []),
+    [timeline, theme.effectId],
   );
 
   const draw = useCallback(
@@ -103,12 +119,21 @@ export default function AutoCutPreview({
         ctx.drawImage(videos[scene.index % 2]!, 0, 0, w, h);
       }
 
+      const pose = beatPose(timeline?.hits ?? [], at * 1000);
+      ctx.canvas.style.transform = `translate(${pose.dx * 100}%, ${pose.dy * 100}%) scale(${pose.scale})`;
+      if (white.current) white.current.style.opacity = String(pose.white);
+
       top.clearRect(0, 0, w, h);
-      // Many effects start empty; the still shows what they look like.
-      const still = effect && !running && at === 0;
-      if (effect) paintVideoEffect(top, w, h, effect, still ? effect.loopMs * 0.0004 : at);
+      for (const { effectId, startMs, endMs } of spans) {
+        const effect = VIDEO_EFFECTS.find((item) => item.id === effectId);
+        if (!effect || at * 1000 < startMs || at * 1000 >= endMs) continue;
+        const since = at - startMs / 1000;
+        // Many effects start empty; the still shows what they look like.
+        const still = !running && since === 0;
+        paintVideoEffect(top, w, h, effect, still ? effect.loopMs * 0.0004 : since);
+      }
     },
-    [clips, transitions, effect],
+    [clips, transitions, spans, timeline?.hits],
   );
 
   const silence = useCallback(() => {
@@ -134,14 +159,14 @@ export default function AutoCutPreview({
         const source = audio.createBufferSource();
         source.buffer = track.sound;
         source.connect(gain);
-        source.start(0, (track.beats?.first ?? 0) + position);
+        source.start(0, musicStart + position);
         player.current!.source = source;
       }
       clock.current = { position, since: audio.currentTime };
       setNow(position);
       setPlaying(true);
     },
-    [silence],
+    [silence, musicStart],
   );
 
   const play = useCallback(
@@ -156,7 +181,9 @@ export default function AutoCutPreview({
       let track = fitting;
       if (options.otherMusic || !track) {
         setLoading(true);
-        track = await findMusic(audio, theme.musicGenre, heard.current);
+        track = timeline
+          ? await loadTrack(audio, timeline.music)
+          : await findMusic(audio, theme.musicGenre, heard.current);
         if (turn.current !== mine) return;
         setLoading(false);
         setMusic(track);
@@ -164,11 +191,11 @@ export default function AutoCutPreview({
       }
       run(track, options.position);
     },
-    [fitting, pause, run, theme.musicGenre],
+    [fitting, pause, run, theme.musicGenre, timeline],
   );
 
   // Another theme (or genre) starts over, and plays on if the last one was playing.
-  const shownKey = `${theme.id} ${theme.musicGenre}`;
+  const shownKey = `${theme.id} ${source}`;
   const shown = useRef(shownKey);
   useEffect(() => {
     if (shown.current === shownKey) return;
@@ -178,6 +205,44 @@ export default function AutoCutPreview({
     setNote(null);
     if (playing || loading) void play({ position: 0 });
   }, [shownKey, playing, loading, play]);
+
+  // The timeline shows its song before anything is played.
+  const wanted = timeline?.music;
+  const [visible, setVisible] = useState(false);
+  const stage = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // All dashboard tabs are there from the start, most of them hidden.
+    const watcher = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true);
+    });
+    watcher.observe(stage.current!);
+    return () => watcher.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!visible || !wanted || fitting) return;
+    let gone = false;
+    player.current ??= newPlayer();
+    void loadTrack(player.current.audio, wanted).then((track) => {
+      if (gone) return;
+      if (track) setMusic(track);
+      else setNote("이 곡을 불러오지 못했어요. 다른 곡으로 바꿔 주세요.");
+    });
+    return () => {
+      gone = true;
+    };
+    // The song itself, not where it starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, wanted?.id, fitting]);
+
+  // Another start in the song is heard at once.
+  const startedAt = useRef(musicStart);
+  useEffect(() => {
+    if (startedAt.current === musicStart) return;
+    startedAt.current = musicStart;
+    if (playing && player.current) {
+      run(fitting, clock.current.position + player.current.audio.currentTime - clock.current.since);
+    }
+  }, [musicStart, playing, fitting, run]);
 
   useEffect(() => {
     if (!playing) return;
@@ -247,6 +312,7 @@ export default function AutoCutPreview({
   const ready = clips.length > 0;
 
   return (
+    <>
     <div style={styles.row}>
       {(["first", "second"] as const).map((name) => (
         <video
@@ -271,6 +337,7 @@ export default function AutoCutPreview({
       <LookFilter id={FILTER_ID} matrix={look?.matrix} />
 
       <button
+        ref={stage}
         type="button"
         aria-label={playing ? "멈추기" : "재생"}
         disabled={!ready}
@@ -283,6 +350,7 @@ export default function AutoCutPreview({
           height={size.h}
           style={{ ...styles.canvas, filter: look ? `url(#${FILTER_ID})` : undefined }}
         />
+        <span ref={white} style={styles.white} />
         <canvas ref={overlay} width={size.w} height={size.h} style={styles.canvas} />
         {!playing && <span style={styles.play}>{loading ? "…" : "▶"}</span>}
       </button>
@@ -302,11 +370,11 @@ export default function AutoCutPreview({
             disabled={!ready || loading}
             onClick={() => {
               setSeed((value) => value + 1);
-              void play({ position: 0, otherMusic: true });
+              void play({ position: 0, otherMusic: !timeline });
             }}
             style={ui.btnGhost}
           >
-            다른 음악·장면으로
+            {timeline ? "다른 장면으로" : "다른 음악·장면으로"}
           </button>
         </div>
         <input
@@ -328,10 +396,14 @@ export default function AutoCutPreview({
         {problem && <p style={styles.note}>{problem}</p>}
         {note && <p style={styles.note}>{note}</p>}
         <p style={ui.muted}>
-          음악: {fitting?.track.title ?? "재생하면 장르에서 하나 골라요"}
+          음악:{" "}
+          {timeline?.music.title ?? fitting?.track.title ?? "재생하면 장르에서 하나 골라요"}
         </p>
         <p style={ui.muted}>
-          색감: {look?.titles.ko ?? "없음"} · 효과: {effect?.titles.ko ?? "없음"}
+          색감: {look?.titles.ko ?? "없음"} · 효과:{" "}
+          {spans
+            .map(({ effectId }) => VIDEO_EFFECTS.find((item) => item.id === effectId)?.titles.ko)
+            .join(", ") || "없음"}
         </p>
         <div style={{ ...ui.actions, marginTop: 10 }}>
           <label style={{ ...ui.btnGhost, fontSize: 13 }}>
@@ -371,6 +443,19 @@ export default function AutoCutPreview({
         </p>
       </div>
     </div>
+    <AutoCutTimelineEditor
+      key={theme.id}
+      theme={theme}
+      transitions={transitions}
+      sound={timeline ? fitting : null}
+      now={now}
+      playing={playing}
+      onSeek={seek}
+      onPlay={() => (playing || loading ? pause() : void play({ position: now }))}
+      onStop={pause}
+      onChange={onTimeline}
+    />
+    </>
   );
 }
 
@@ -448,19 +533,25 @@ async function findMusic(
   // Like the app: one dead link must not cost the video its music.
   for (const track of tracks.slice(0, 2)) {
     try {
-      const res = await fetch(`/api/music/file?id=${encodeURIComponent(track.id)}`);
-      if (!res.ok) continue;
-      const sound = await audio.decodeAudioData(await res.arrayBuffer());
-      const channels = Array.from({ length: sound.numberOfChannels }, (_, i) =>
-        sound.getChannelData(i),
-      );
+      const music = await fetchTrack(audio, track.id);
       heard.add(track.id);
-      return { genre, track, sound, beats: detectBeats(channels, sound.sampleRate) };
+      return { ...music, track, source: genre };
     } catch {
       continue;
     }
   }
   return null;
+}
+
+async function loadTrack(
+  audio: BaseAudioContext,
+  track: { id: string; title: string },
+): Promise<Music | null> {
+  try {
+    return { ...(await fetchTrack(audio, track.id)), track, source: track.id };
+  } catch {
+    return null;
+  }
 }
 
 function canvasSize(w: number, h: number) {
@@ -488,6 +579,7 @@ const styles: Record<string, CSSProperties> = {
     cursor: "pointer",
   },
   canvas: { position: "absolute", inset: 0, width: "100%", height: "100%" },
+  white: { position: "absolute", inset: 0, background: "#fff", opacity: 0 },
   play: {
     position: "absolute",
     left: "50%",

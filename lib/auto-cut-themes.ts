@@ -5,10 +5,45 @@
  * takes for a new theme to show up in the app.
  */
 
+import { AUTO_CUT_DRAFTS } from "@/lib/auto-cut-drafts";
+import { beatHitProblem, type BeatHit } from "@/lib/beat-hits";
 import { VIDEO_EFFECTS, VIDEO_LOOKS } from "@/lib/video-effects";
 
 export const THEME_LANGUAGES = ["ko", "en", "ja", "zh"] as const;
 export type ThemeLanguage = (typeof THEME_LANGUAGES)[number];
+
+/** One place in the edit that a part of the user's footage fills. */
+export type AutoCutScene = {
+  ms: number;
+  /** Free transition into the next scene, centred on the cut; absent = none. */
+  transitionId?: string;
+  transitionMs?: number;
+};
+
+/** A moving effect over a stretch of the edit. */
+export type AutoCutEffectSpan = { effectId: string; startMs: number; endMs: number };
+
+/**
+ * An edit made by hand to one song: where it cuts, what joins the scenes and
+ * when effects come and go. The app only puts the user's footage into it.
+ */
+export type AutoCutTimeline = {
+  music: {
+    /** Catalog track (lib/music.ts), always the same one. */
+    id: string;
+    title: string;
+    artist: string;
+    /** Where in the song the video begins. */
+    startMs: number;
+  };
+  scenes: AutoCutScene[];
+  effects: AutoCutEffectSpan[];
+  /** Zooms, flashes and shakes on the beat. App versions without them ignore it. */
+  hits?: BeatHit[];
+};
+
+export const timelineLength = (timeline: AutoCutTimeline) =>
+  timeline.scenes.reduce((sum, scene) => sum + scene.ms, 0);
 
 export type AutoCutThemeItem = {
   id: string;
@@ -41,6 +76,11 @@ export type AutoCutThemeItem = {
    */
   lookId?: string;
   effectId?: string;
+  /**
+   * With it the app follows this edit; music genre, clip, transition, repeat
+   * and effect settings above are then only for app versions without it.
+   */
+  timeline?: AutoCutTimeline;
   /** Kept on the dashboard but not sent to the app. */
   hidden?: boolean;
 };
@@ -55,8 +95,8 @@ export type AutoCutThemeCatalog = {
  * change here: phones keep their copy while the number stays the same.
  */
 export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
-  version: 3,
-  items: [
+  version: 4,
+  items: withDrafts([
     {
       id: "travel",
       titles: { ko: "여행 일기", en: "Travel diary", ja: "旅日記", zh: "旅行日记" },
@@ -225,8 +265,17 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       effectId: "bubbles",
       repeatToMs: 15000,
     },
-  ],
+  ]),
 };
+
+function withDrafts(items: AutoCutThemeItem[]): AutoCutThemeItem[] {
+  return items.map((item) => ({ ...item, timeline: AUTO_CUT_DRAFTS[item.id] }));
+}
+
+/** Limits of a [AutoCutTimeline]. */
+export const SCENE_MS_RANGE = { min: 500, max: 8000 } as const;
+export const TIMELINE_MS_RANGE = { min: 5000, max: 60000 } as const;
+export const EFFECT_SPAN_MIN_MS = 500;
 
 /** The app cuts nothing shorter, and one clip must not fill the whole video. */
 export const CLIP_MS_RANGE = { min: 1000, max: 8000 } as const;
@@ -283,8 +332,38 @@ export function autoCutThemeProblem(items: AutoCutThemeItem[]): string | null {
     ) {
       return `${name}: 동영상 효과를 다시 골라 주세요.`;
     }
+    const problem = item.timeline && timelineProblem(item.timeline);
+    if (problem) return `${name}: ${problem}`;
   }
   return null;
+}
+
+function timelineProblem({ music, scenes, effects, hits = [] }: AutoCutTimeline): string | null {
+  if (!/^(mixkit|pixabay)-\d+$/.test(music?.id ?? "") || !(music.startMs >= 0)) {
+    return "타임라인의 음악을 다시 골라 주세요.";
+  }
+  if (!Array.isArray(scenes) || !Array.isArray(effects)) return "타임라인이 비어 있어요.";
+  for (const [index, scene] of scenes.entries()) {
+    if (!inRange(scene.ms, SCENE_MS_RANGE)) {
+      return `${index + 1}번째 장면은 ${SCENE_MS_RANGE.min / 1000}~${SCENE_MS_RANGE.max / 1000}초여야 해요.`;
+    }
+    if (scene.transitionId !== undefined && !inRange(scene.transitionMs, TRANSITION_MS_RANGE)) {
+      return `${index + 1}번째 장면의 전환 길이는 ${TRANSITION_MS_RANGE.min}~${TRANSITION_MS_RANGE.max}ms로 넣어 주세요.`;
+    }
+  }
+  const length = scenes.reduce((sum, scene) => sum + scene.ms, 0);
+  if (!inRange(length, TIMELINE_MS_RANGE)) {
+    return `타임라인 전체는 ${TIMELINE_MS_RANGE.min / 1000}~${TIMELINE_MS_RANGE.max / 1000}초여야 해요.`;
+  }
+  for (const { effectId, startMs, endMs } of effects) {
+    if (
+      !VIDEO_EFFECTS.some((effect) => effect.id === effectId) ||
+      !(startMs >= 0 && endMs - startMs >= EFFECT_SPAN_MIN_MS && endMs <= length)
+    ) {
+      return "타임라인의 효과를 다시 확인해 주세요.";
+    }
+  }
+  return beatHitProblem(hits, length);
 }
 
 function inRange(value: unknown, range: { min: number; max: number }): boolean {

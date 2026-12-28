@@ -5,7 +5,7 @@
  * best-looking parts (the preview does not look at the pictures).
  */
 
-import type { AutoCutThemeItem } from "@/lib/auto-cut-themes";
+import type { AutoCutThemeItem, AutoCutTimeline } from "@/lib/auto-cut-themes";
 
 /** Steady pulse of a track, in seconds. */
 export type Beats = { first: number; period: number };
@@ -91,6 +91,55 @@ export function planPreview(
       transitionLength: joined ? Math.min(timing.transitionMs / 1000, shorter - 0.05) : 0,
     };
     at += part.length;
+    return clip;
+  });
+}
+
+/**
+ * [timeline] filled with one video: its scenes in time order while there is
+ * new footage, then moments shown before (scene_filler.dart in the client).
+ */
+export function fillTimeline(
+  timeline: AutoCutTimeline,
+  sourceLength: number,
+  seed: number,
+): PreviewClip[] {
+  const { scenes } = timeline;
+  const lengths = scenes.map((scene) => scene.ms / 1000);
+  const random = seededRandom(seed + 1);
+  let fresh = 0;
+  let used = 0;
+  while (fresh < lengths.length && used + lengths[fresh] <= sourceLength) used += lengths[fresh++];
+  fresh = Math.max(1, fresh);
+  const spare = Math.max(0, sourceLength - used) / (fresh + 1);
+
+  let at = 0;
+  let free = 0;
+  const starts: number[] = [];
+  return scenes.map((scene, index) => {
+    const length = lengths[index];
+    let from: number;
+    if (index < fresh) {
+      from = free + spare * (seed === 0 ? 1 : random());
+      free = from + length;
+    } else {
+      const others = starts.slice(0, fresh).filter((start) => start !== starts[index - 1]);
+      from = others.length > 0 ? others[Math.floor(random() * others.length)] : starts[0];
+    }
+    from = Math.max(0, Math.min(from, sourceLength - length));
+    starts.push(from);
+    const next = lengths[index + 1];
+    const joined = next !== undefined && scene.transitionId !== undefined;
+    const clip: PreviewClip = {
+      at,
+      length,
+      from,
+      transitionId: joined ? scene.transitionId! : null,
+      transitionLength: joined
+        ? Math.min((scene.transitionMs ?? 0) / 1000, Math.min(length, next) - 0.05)
+        : 0,
+    };
+    at += length;
     return clip;
   });
 }

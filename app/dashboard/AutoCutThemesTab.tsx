@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import {
   CLIP_MS_RANGE,
   REPEAT_TO_MS_RANGE,
@@ -56,7 +56,15 @@ function Editor({
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
+  const freeTransitions = useMemo(
+    () => transitionItems.filter((item) => transitions.some(({ id }) => id === item.id)),
+    [transitionItems, transitions],
+  );
   const selected = catalog.items.find((item) => item.id === selectedId);
+
+  const paidOnTimeline = VIDEO_EFFECTS.filter(
+    ({ id }) => effectTiers[id] && selected?.timeline?.effects.some((span) => span.effectId === id),
+  ).map((effect) => effect.titles.ko);
 
   const change = (items: AutoCutThemeItem[]) => {
     setCatalog((prev) => ({ ...prev, items }));
@@ -205,7 +213,8 @@ function Editor({
 
               <AutoCutPreview
                 theme={selected}
-                transitions={transitionItems}
+                transitions={freeTransitions}
+                onTimeline={(timeline) => patch({ timeline })}
               />
 
               <h3 style={ui.h3}>이름</h3>
@@ -254,6 +263,31 @@ function Editor({
                 ))}
               </div>
 
+              <h3 style={ui.h3}>색감</h3>
+              <select
+                value={selected.lookId ?? ""}
+                onChange={(e) => patch({ lookId: e.target.value || undefined })}
+                style={ui.input}
+              >
+                <option value="">없음</option>
+                {VIDEO_LOOKS.map((look) => (
+                  <option key={look.id} value={look.id}>
+                    {look.titles.ko}
+                  </option>
+                ))}
+              </select>
+              {paidOnTimeline.length > 0 && (
+                <p style={ui.muted}>
+                  타임라인에 유료 효과({paidOnTimeline.join(", ")})가 있어요. 앱에서 이 테마로 만든
+                  영상을 저장할 때 구독이나 광고 안내가 나와요.
+                </p>
+              )}
+
+              {/* The timeline replaces these; app versions without it still use them. */}
+              <details open={!selected.timeline} style={styles.old}>
+                <summary style={styles.summary}>
+                  {selected.timeline ? "타임라인이 없는 이전 버전 앱에서 쓰는 설정" : "자동으로 자르기 설정"}
+                </summary>
               <h3 style={ui.h3}>음악과 속도</h3>
               <div style={ui.fieldGrid}>
                 <label style={ui.fieldLabel}>
@@ -310,23 +344,8 @@ function Editor({
                 </div>
               )}
 
-              <h3 style={ui.h3}>색감과 동영상 효과</h3>
+              <h3 style={ui.h3}>동영상 효과</h3>
               <div style={ui.fieldGrid}>
-                <label style={ui.fieldLabel}>
-                  색감
-                  <select
-                    value={selected.lookId ?? ""}
-                    onChange={(e) => patch({ lookId: e.target.value || undefined })}
-                    style={ui.input}
-                  >
-                    <option value="">없음</option>
-                    {VIDEO_LOOKS.map((look) => (
-                      <option key={look.id} value={look.id}>
-                        {look.titles.ko}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <label style={ui.fieldLabel}>
                   동영상 효과
                   <select
@@ -379,6 +398,7 @@ function Editor({
                 자동 컷에서 광고가 뜨지 않도록 무료 전환만 고를 수 있어요. 하나도 고르지 않으면 전환
                 없이 바로 바뀌어요.
               </p>
+              </details>
             </section>
           )}
         </div>
@@ -415,6 +435,8 @@ function NumberField({
 const styles: Record<string, CSSProperties> = {
   fieldset: { border: "none", margin: 0, padding: 0, minWidth: 0 },
   hidden: { opacity: 0.5 },
+  old: { marginTop: 20, borderTop: "1px solid #2a3142", paddingTop: 12 },
+  summary: { cursor: "pointer", fontSize: 13, color: "#b7bfcf" },
   head: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 },
   tile: {
     width: 72,
