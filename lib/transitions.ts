@@ -4,6 +4,7 @@ import {
   MORE_PLUS_TRANSITION_IDS,
   MORE_TRANSITIONS,
 } from "./more-transitions";
+import { DEFAULT_TRANSITION_DURATION_MS } from "./transition-defaults";
 
 export type TransitionRenderer =
   | "cut"
@@ -171,9 +172,6 @@ type XfadeOpts = {
   effect?: Record<string, unknown>;
   version?: number;
 };
-
-/** Catalog source of truth — clients must read `defaultDurationMs` from items. */
-export const DEFAULT_TRANSITION_DURATION_MS = 700;
 
 function xfade(
   id: string,
@@ -2208,7 +2206,8 @@ for (const item of ALL) {
 // save stores version ≥ seed + 1 and wins again.
 // 47: lighter Plus list (2026-12-23).
 // 48: + 50 layer transitions (more-transitions.ts).
-export const TRANSITION_CATALOG_SEED_VERSION = 48;
+// 49: default length 700 → 1000 ms (2026-12-28).
+export const TRANSITION_CATALOG_SEED_VERSION = 49;
 
 export const TRANSITION_CATALOG: TransitionCatalogDto = {
   version: TRANSITION_CATALOG_SEED_VERSION,

@@ -22,6 +22,7 @@ import {
   easeInOutCubic,
   easeOutCubic,
 } from "@/lib/transition-layer-runtime";
+import { DEFAULT_TRANSITION_DURATION_MS } from "@/lib/transition-defaults";
 import { SortableList, reorderById } from "./SortableList";
 
 type Props = {
@@ -399,7 +400,7 @@ export default function TransitionsTab({ initialCatalog }: Props) {
 
   useEffect(() => {
     if (!playing || !selected) return;
-    const durationMs = selected.defaultDurationMs || 700;
+    const durationMs = selected.defaultDurationMs || DEFAULT_TRANSITION_DURATION_MS;
     const tick = (ts: number) => {
       if (lastTs.current == null) lastTs.current = ts;
       const dt = ts - lastTs.current;

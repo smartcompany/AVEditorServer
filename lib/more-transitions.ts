@@ -9,6 +9,7 @@
  * brightness (Android draws one shared veil), easings other than
  * linear / easeIn / easeOut / easeInOut (native exports know only these).
  */
+import { DEFAULT_TRANSITION_DURATION_MS } from "./transition-defaults";
 import type {
   LocalizedTitles,
   TransitionItemDto,
@@ -41,7 +42,7 @@ function item(
     renderer: "primitive",
     effectType: "xfade",
     ffmpegName,
-    defaultDurationMs: opts.durationMs ?? 700,
+    defaultDurationMs: opts.durationMs ?? DEFAULT_TRANSITION_DURATION_MS,
     minDurationMs: 100,
     maxDurationMs: 3000,
     accent,

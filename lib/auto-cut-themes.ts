@@ -55,7 +55,7 @@ export type AutoCutThemeCatalog = {
  * change here: phones keep their copy while the number stays the same.
  */
 export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
-  version: 2,
+  version: 3,
   items: [
     {
       id: "travel",
@@ -65,7 +65,7 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       musicGenre: "travel",
       clipMs: 2400,
       transitionIds: ["slowpush", "crosszoom", "slidefadeleft", "softzoom"],
-      transitionMs: 450,
+      transitionMs: 800,
       transitionEvery: 1,
       lookId: "clear",
       effectId: "light_leak",
@@ -79,7 +79,7 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       musicGenre: "chillout",
       clipMs: 3200,
       transitionIds: ["dissolve", "crossblur", "filmfade"],
-      transitionMs: 600,
+      transitionMs: 800,
       transitionEvery: 1,
       lookId: "warm_film",
       effectId: "bokeh",
@@ -163,7 +163,7 @@ export const AUTO_CUT_THEME_SEED: AutoCutThemeCatalog = {
       musicGenre: "cooking",
       clipMs: 2200,
       transitionIds: ["slideup", "circleopen", "softzoom"],
-      transitionMs: 400,
+      transitionMs: 600,
       transitionEvery: 1,
       lookId: "tasty",
       effectId: "light_leak",
