@@ -126,11 +126,14 @@ function buildPrompt(opts: {
   tone: SceneTone;
   focus: string;
 }): string {
+  // Hangul, kana and Chinese characters are wider and carry more each.
+  const maxChars = ["ko", "ja", "zh"].includes(opts.language) ? 22 : 48;
   const lines = [
     "너는 영상에 들어갈 나레이션에 해당하는 자막을 만드는 전문가야.",
     `원본은 원래 영상 파일인데 전송 용량을 줄이기 위해 ${opts.frameSeconds}초 단위로 화면을 넣어 영상을 보낸다.`,
     "이 영상에 들어갈 나레이션에 해당하는 자막을 만들어줘.",
     "오디오 트랙이 있으면 오디오 트랙도 참고해서 판단해줘.",
+    `자막 하나는 띄어쓰기를 포함해 ${maxChars}자 이내로 짧게 쓰고, 긴 문장은 여러 자막으로 나눠줘.`,
     "자막에는 시작 시간과 끝나는 시간을 표시해줘.",
     `말투: ${TONES[opts.tone]}`,
     ...(opts.focus ? [`만든 사람의 요청: «${opts.focus}»`] : []),
