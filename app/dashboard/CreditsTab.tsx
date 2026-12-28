@@ -13,6 +13,8 @@ type Feature = {
   unit: string;
   defaultCost: number;
   cost: number;
+  /** Seconds one ad covers and what can be set; null: no length. */
+  adLength: { of: string; seconds: number; min: number; max: number } | null;
   uses: number;
   spent: number;
   refunded: number;
@@ -66,6 +68,7 @@ export default function CreditsTab() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [adDrafts, setAdDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -82,6 +85,11 @@ export default function CreditsTab() {
       const next = json as CreditsData;
       setData(next);
       setDrafts(Object.fromEntries(next.features.map((f) => [f.id, String(f.cost)])));
+      setAdDrafts(
+        Object.fromEntries(
+          next.features.flatMap((f) => (f.adLength ? [[f.id, String(f.adLength.seconds)]] : [])),
+        ),
+      );
     } catch (e) {
       setError(String(e));
     } finally {
@@ -94,12 +102,18 @@ export default function CreditsTab() {
   }, [load]);
 
   const dirty =
-    data?.features.some((f) => drafts[f.id] !== undefined && drafts[f.id] !== String(f.cost)) ??
-    false;
+    data?.features.some(
+      (f) =>
+        (drafts[f.id] !== undefined && drafts[f.id] !== String(f.cost)) ||
+        (f.adLength !== null &&
+          adDrafts[f.id] !== undefined &&
+          adDrafts[f.id] !== String(f.adLength.seconds)),
+    ) ?? false;
 
   const save = async () => {
     if (!data) return;
     const featureCosts: Record<string, number> = {};
+    const adSeconds: Record<string, number> = {};
     for (const f of data.features) {
       const v = Number(drafts[f.id]);
       if (!Number.isFinite(v) || v < 0 || !Number.isInteger(v)) {
@@ -107,6 +121,14 @@ export default function CreditsTab() {
         return;
       }
       featureCosts[f.id] = v;
+      if (!f.adLength) continue;
+      const { min, max } = f.adLength;
+      const ad = Number(adDrafts[f.id]);
+      if (!Number.isInteger(ad) || ad < min || ad > max) {
+        setNotice(`${f.label}: 광고 1번 길이는 ${min}~${max}초 사이의 정수로 입력해 주세요.`);
+        return;
+      }
+      adSeconds[f.id] = ad;
     }
     setSaving(true);
     setNotice(null);
@@ -114,7 +136,7 @@ export default function CreditsTab() {
       const res = await fetch("/api/credits/admin", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ featureCosts }),
+        body: JSON.stringify({ featureCosts, adSeconds }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -210,10 +232,14 @@ export default function CreditsTab() {
       </div>
 
       <div style={{ ...ui.panel, marginTop: 16 }}>
-        <h3 style={{ ...ui.h3, marginTop: 0 }}>크레딧 사용 기능 · 소모 크레딧</h3>
+        <h3 style={{ ...ui.h3, marginTop: 0 }}>크레딧 사용 기능 · 소모 크레딧 · 광고 1번 길이</h3>
         <p style={ui.muted}>
           크레딧이 있으면 플랜과 상관없이 광고 대신 크레딧으로 쓸 수 있습니다. 0으로 두면 크레딧 결제
-          없이 광고로만 씁니다. 새 기능은 서버의 CREDIT_FEATURES에 추가하면 여기에 나타납니다.
+          없이 광고로만 씁니다(길이 제한 없음). &quot;광고 1번 길이&quot;는 광고 한 번으로 만들 수 있는
+          길이입니다. 자막은 영상 길이, AI 음성은 자막을 모두 읽는 데 걸리는 예상 시간으로 셉니다. 더
+          길면 크레딧으로만 만들고, 이 길이마다 소모 크레딧이 한 번씩 듭니다. 1.0.20부터의 앱이 이
+          값을 따릅니다. 1.0.19까지의 앱은 AI 음성을 90초로 알고 있어서, 90초보다 줄이면 그 앱에서는
+          광고를 보고도 음성을 못 만들 수 있습니다. 새 기능은 서버의 CREDIT_FEATURES에 추가하면 여기에 나타납니다.
         </p>
         <table style={ui.table}>
           <thead>
@@ -221,6 +247,7 @@ export default function CreditsTab() {
               <th style={ui.th}>기능</th>
               <th style={ui.th}>단위</th>
               <th style={ui.th}>소모 크레딧</th>
+              <th style={ui.th}>광고 1번 길이(초)</th>
               <th style={ui.th}>기간 내 사용</th>
               <th style={ui.th}>사용 크레딧</th>
               <th style={ui.th}>환불</th>
@@ -232,7 +259,7 @@ export default function CreditsTab() {
                 <td style={ui.td}>
                   {f.label} <span style={ui.listId}>{f.id}</span>
                 </td>
-                <td style={ui.td}>{f.unit}</td>
+                <td style={ui.td}>{f.adLength ? "광고 1번 길이마다" : f.unit}</td>
                 <td style={ui.td}>
                   <input
                     type="number"
@@ -242,6 +269,26 @@ export default function CreditsTab() {
                     onChange={(e) => setDrafts((d) => ({ ...d, [f.id]: e.target.value }))}
                     style={{ ...ui.input, width: 100 }}
                   />
+                </td>
+                <td style={ui.td}>
+                  {f.adLength ? (
+                    <>
+                      <input
+                        type="number"
+                        min={f.adLength.min}
+                        max={f.adLength.max}
+                        step={1}
+                        value={adDrafts[f.id] ?? ""}
+                        onChange={(e) => setAdDrafts((d) => ({ ...d, [f.id]: e.target.value }))}
+                        style={{ ...ui.input, width: 100 }}
+                      />{" "}
+                      <span style={ui.muted}>
+                        {f.adLength.of} {lengthLabel(Number(adDrafts[f.id]))} (최대 {lengthLabel(f.adLength.max)})
+                      </span>
+                    </>
+                  ) : (
+                    <span style={ui.muted}>길이와 무관</span>
+                  )}
                 </td>
                 <td style={ui.td}>{f.uses.toLocaleString()}회</td>
                 <td style={ui.td}>{f.spent.toLocaleString()}</td>
@@ -257,7 +304,7 @@ export default function CreditsTab() {
             onClick={() => void save()}
             style={dirty ? ui.btnPrimary : ui.btnGhost}
           >
-            {saving ? "저장 중…" : "소모 크레딧 저장"}
+            {saving ? "저장 중…" : "저장"}
           </button>
           {notice && <span style={ui.muted}>{notice}</span>}
         </div>
@@ -351,6 +398,14 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
       {sub && <div style={ui.cardSub}>{sub}</div>}
     </div>
   );
+}
+
+/** 90 → "1분 30초". */
+function lengthLabel(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return [minutes > 0 && `${minutes}분`, rest > 0 && `${rest}초`].filter(Boolean).join(" ");
 }
 
 function usd(v: number): string {

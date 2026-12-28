@@ -68,6 +68,8 @@ export function costMap(config?: PlansConfig): {
   startingCredits: number;
   monthlyCredits: Record<Exclude<PlanTier, "free">, number>;
   features: Record<string, number>;
+  /** Seconds one ad pays for, by feature id. */
+  adSeconds: Record<string, number>;
 } {
   const cfg = config ?? defaultPlansConfig();
   const transitions: Record<string, number> = {};
@@ -111,6 +113,7 @@ export function costMap(config?: PlansConfig): {
     texts,
     defaults: { transition: 0, text: 0 },
     features: { ...cfg.economy.featureCosts },
+    adSeconds: { ...cfg.economy.adSeconds },
     adReward: cfg.economy.adRewardCredits,
     startingCredits: cfg.economy.startingCredits,
     monthlyCredits: {

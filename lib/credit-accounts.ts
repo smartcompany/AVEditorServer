@@ -435,7 +435,7 @@ export async function spendCredits(
 export async function spendFeature(
   deviceKey: string,
   featureId: string,
-  /** Times the feature's cost to charge (e.g. AI narration per 90 s). */
+  /** Times the feature's cost to charge (one per length an ad covers). */
   units: number,
 ): Promise<{ account: CreditAccount; cost: number }> {
   const [account, plansConfig] = await Promise.all([

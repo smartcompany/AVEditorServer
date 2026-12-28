@@ -7,6 +7,7 @@ import {
   transcribeAudio,
 } from "@/lib/captions";
 import {
+  captionUnits,
   chargeCredits,
   noteFreeRun,
   readMedia,
@@ -40,6 +41,10 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  * gives a free run instead, so music can't be re-sent forever at our API
  * cost); older apps without the header still get the refund. 402 `insufficient_credits`
  * with `need` / `balance` when short. Otherwise the app showed an ad.
+ *
+ * `x-pay-seconds`: the length the run is priced by. One ad covers the length
+ * set on the dashboard; longer runs take credits, the cost times the started
+ * stretches (402 `needs_credits` with `units` for an ad).
  */
 export async function POST(request: Request) {
   const input = await readMedia(request, {
@@ -56,7 +61,9 @@ export async function POST(request: Request) {
 
   const refused = await refuseUsedFreeRun(request, "free_captions");
   if (refused) return refused;
-  const charge = await chargeCredits(request, FEATURE_ID, 1);
+  const units = await captionUnits(request, FEATURE_ID);
+  if (units instanceof NextResponse) return units;
+  const charge = await chargeCredits(request, FEATURE_ID, units);
   if (charge instanceof NextResponse) return charge;
 
   try {

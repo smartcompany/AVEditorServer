@@ -1,7 +1,7 @@
 import { CAPTIONS_API_EVENT } from "@/lib/captions";
 import { summarizeCaptions, type CaptionRow } from "@/lib/captions-usage";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { CREDIT_FEATURES } from "@/lib/plans-config";
+import { CREDIT_FEATURES, MIN_AD_SECONDS } from "@/lib/plans-config";
 import { getPlansConfig, putPlansConfig } from "@/lib/plans-config-store";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 
@@ -91,6 +91,14 @@ export async function GET(request: Request) {
       features: CREDIT_FEATURES.map((f) => ({
         ...f,
         cost: config.economy.featureCosts[f.id] ?? f.defaultCost,
+        adLength: f.adSeconds
+          ? {
+              of: f.adSeconds.of,
+              seconds: config.economy.adSeconds[f.id],
+              min: MIN_AD_SECONDS,
+              max: f.adSeconds.max,
+            }
+          : null,
         ...(byFeature.get(f.id) ?? { uses: 0, spent: 0, refunded: 0 }),
       })),
       economy: {
@@ -113,18 +121,23 @@ export async function GET(request: Request) {
   );
 }
 
-/** PUT { featureCosts: { auto_captions: 30, … } } — saves feature costs only. */
+/** PUT { featureCosts: { auto_captions: 30, … }, adSeconds: { ai_narration:
+ * 90, … } } — saves only these two. */
 export async function PUT(request: Request) {
   if (!(await authorizeDashboard(request))) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
-  let body: { featureCosts?: Record<string, unknown> };
+  let body: {
+    featureCosts?: Record<string, unknown>;
+    adSeconds?: Record<string, unknown>;
+  };
   try {
     body = await request.json();
   } catch {
     return Response.json({ error: "invalid_json" }, { status: 400 });
   }
   const incoming = body.featureCosts ?? {};
+  const incomingAd = body.adSeconds ?? {};
   try {
     const current = await getPlansConfig();
     const featureCosts = { ...current.economy.featureCosts };
@@ -139,13 +152,29 @@ export async function PUT(request: Request) {
       }
       featureCosts[f.id] = Math.floor(v);
     }
+    const adSeconds = { ...current.economy.adSeconds };
+    for (const f of CREDIT_FEATURES) {
+      if (!f.adSeconds || !(f.id in incomingAd)) continue;
+      const v = Number(incomingAd[f.id]);
+      if (!Number.isInteger(v) || v < MIN_AD_SECONDS || v > f.adSeconds.max) {
+        return Response.json(
+          { error: "invalid_ad_seconds", feature: f.id },
+          { status: 400 },
+        );
+      }
+      adSeconds[f.id] = v;
+    }
     const saved = await putPlansConfig({
       ...current,
-      economy: { ...current.economy, featureCosts },
+      economy: { ...current.economy, featureCosts, adSeconds },
       version: current.version + 1,
     });
     return Response.json(
-      { featureCosts: saved.economy.featureCosts, version: saved.version },
+      {
+        featureCosts: saved.economy.featureCosts,
+        adSeconds: saved.economy.adSeconds,
+        version: saved.version,
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (e) {

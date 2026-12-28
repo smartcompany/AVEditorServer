@@ -49,7 +49,7 @@ export async function PUT(request: Request) {
 
   try {
     assertPlansConfigWritable(body);
-    // Feature credit costs are edited on the credits tab; a plans-tab save
+    // Feature costs and ad lengths are edited on the credits tab; a plans-tab save
     // with an older copy must not roll them back.
     const current = await getPlansConfig();
     const next = {
@@ -57,6 +57,7 @@ export async function PUT(request: Request) {
       economy: {
         ...body.economy,
         featureCosts: current.economy.featureCosts,
+        adSeconds: current.economy.adSeconds,
       },
       version: Math.max(1, Math.floor(Number(body.version) || 1) + 1),
     };

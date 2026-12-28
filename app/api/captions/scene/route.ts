@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import {
+  captionUnits,
   chargeCredits,
   noteFreeRun,
   readMedia,
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
  * Query: `lang` (caption language), `tone` (`info` | `mood` | `fun`), and
  * optional `focus` (the creator's request, e.g. "focus on the food").
  * Body: the small video (≤ 3 min). Returns `{ cues }` with
- * times in seconds. `x-pay` works as on /transcribe; credits are refunded
+ * times in seconds. `x-pay` and `x-pay-seconds` work as on /transcribe; credits are refunded
  * whenever no captions come back.
  */
 export async function POST(request: Request) {
@@ -85,7 +86,9 @@ export async function POST(request: Request) {
 
   const refused = await refuseUsedFreeRun(request, "free_captions");
   if (refused) return refused;
-  const charge = await chargeCredits(request, SCENE_FEATURE_ID, 1);
+  const units = await captionUnits(request, SCENE_FEATURE_ID);
+  if (units instanceof NextResponse) return units;
+  const charge = await chargeCredits(request, SCENE_FEATURE_ID, units);
   if (charge instanceof NextResponse) return charge;
 
   try {

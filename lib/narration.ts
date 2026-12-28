@@ -28,9 +28,6 @@ export const NARRATION_MAX_CHUNK_CHARS = 300;
 /** How long a paid run's token works for the rest of its texts. */
 const TOKEN_TTL_MS = 60 * 60 * 1000;
 
-/** Speech one ad pays for. Longer runs take credits: the feature's cost
- * for every started block of this length. */
-export const NARRATION_AD_SECONDS = 90;
 /** The pause read between two texts of one call. */
 const PAUSE_SECONDS = 1;
 
@@ -46,21 +43,19 @@ function letterSeconds(code: number): number {
   return 1 / 13;
 }
 
+/** About how long [text] takes to say, without pauses. */
+function spokenSeconds(text: string): number {
+  let seconds = 0;
+  for (const ch of text.trim()) seconds += letterSeconds(ch.codePointAt(0)!);
+  return seconds;
+}
+
 /** About how long the run's speech is (what it costs): its letters plus a
  * pause per text. */
 export function estimateNarrationSeconds(texts: string[]): number {
   let seconds = 0;
-  for (const t of texts) {
-    for (const ch of t.trim()) seconds += letterSeconds(ch.codePointAt(0)!);
-    seconds += PAUSE_SECONDS;
-  }
+  for (const t of texts) seconds += spokenSeconds(t) + PAUSE_SECONDS;
   return seconds;
-}
-
-/** Blocks of [NARRATION_AD_SECONDS] the run takes (≥ 1): credits charged
- * are the feature cost times this; an ad covers only one. */
-export function narrationUnits(texts: string[]): number {
-  return Math.max(1, Math.ceil(estimateNarrationSeconds(texts) / NARRATION_AD_SECONDS));
 }
 
 /** Gemini prebuilt voices by `<gender>_<tone>` (the app's voice id). */
@@ -303,21 +298,26 @@ function pcmBytes(pcm: Int16Array): Buffer {
   return out;
 }
 
-/** Analysis window and the shortest pause that may sit between texts. */
+/** Analysis window. */
 const FRAME_SECONDS = 0.02;
-const MIN_PAUSE_SECONDS = 0.15;
+/** Shortest pause that may sit between texts; the shorter ones are looked at
+ * only when there are too few. */
+const MIN_PAUSE_SECONDS = [0.14, 0.08, 0.04];
+/** Longer than this a pause says no more about being between two texts. */
+const LONG_PAUSE_SECONDS = 0.8;
 /** Silence kept before and after each clip. */
 const PAD_SECONDS = 0.06;
-/** How much a pause loses per second it sits away from where the texts'
- * lengths say a cut should be. */
-const DRIFT_PENALTY = 0.15;
+/** What a text costs for being cut to twice (or half) the length its letters
+ * say, in seconds of pause. */
+const LENGTH_PENALTY = 1;
 
 /**
  * Cuts speech of [texts] read one after another into one clip per text.
- * Cuts go in pauses: the longest ones near where the texts' lengths say
- * each text should end (pauses between paragraphs run longer than those
- * inside one). Too few pauses: cuts at those places. Each clip is trimmed to
- * its speech.
+ * Cuts go in pauses: long ones (pauses between paragraphs run longer than
+ * those inside one) that leave each text about as long as its letters take
+ * to say. Each text is measured from its own start, so a slow or fast one
+ * early on doesn't shift the cuts after it. Too few pauses: cuts where the
+ * letters say. Each clip is trimmed to its speech.
  */
 export function splitSpeech(
   pcm: Int16Array,
@@ -361,66 +361,79 @@ export function splitSpeech(
   if (n <= 1) return [trim(0, frames)];
 
   // Pauses strictly inside the speech: [start, end) frames.
-  const minPause = Math.ceil(MIN_PAUSE_SECONDS / FRAME_SECONDS);
-  const pauses: { start: number; end: number }[] = [];
-  for (let f = first + 1; f < last; ) {
-    if (loud(f)) {
-      f++;
-      continue;
+  const pausesFrom = (minSeconds: number) => {
+    const found: { start: number; end: number }[] = [];
+    for (let f = first + 1; f < last; ) {
+      if (loud(f)) {
+        f++;
+        continue;
+      }
+      const start = f;
+      while (f < last && !loud(f)) f++;
+      if ((f - start) * FRAME_SECONDS >= minSeconds) found.push({ start, end: f });
     }
-    const start = f;
-    while (f < last && !loud(f)) f++;
-    if (f - start >= minPause) pauses.push({ start, end: f });
-  }
+    return found;
+  };
+  const pauses =
+    MIN_PAUSE_SECONDS.map(pausesFrom).find((found) => found.length >= n - 1) ?? [];
 
-  // Where each cut is expected, from the texts' lengths (spaces left out).
-  const weights = texts.map((t) => Math.max(1, t.replace(/\s/g, "").length));
+  // How long each text should run, in frames of speech without the pauses.
+  const weights = texts.map((t) => Math.max(0.1, spokenSeconds(t)));
   const total = weights.reduce((a, b) => a + b, 0);
-  const expected: number[] = [];
-  let sum = 0;
-  for (let j = 0; j < n - 1; j++) {
-    sum += weights[j];
-    expected.push(first + (sum / total) * (last - first));
-  }
 
   let cuts: number[];
   if (pauses.length < n - 1) {
-    cuts = expected.map((e) => Math.round(e));
+    let sum = 0;
+    cuts = weights.slice(0, -1).map((w) => {
+      sum += w;
+      return Math.round(first + (sum / total) * (last - first));
+    });
   } else {
-    // Best increasing choice of n - 1 pauses (dynamic programming).
+    // Speech frames before each pause, and before the end of the audio.
+    const spokenTo: number[] = [];
+    let silent = 0;
+    for (const p of pauses) {
+      spokenTo.push(p.start - first - silent);
+      silent += p.end - p.start;
+    }
+    const spoken = last + 1 - first - silent;
+    const misfit = (frames: number, j: number) =>
+      LENGTH_PENALTY * Math.log2(Math.max(1, frames) / ((weights[j] / total) * spoken)) ** 2;
+    const gain = (p: { start: number; end: number }) =>
+      Math.min(LONG_PAUSE_SECONDS, (p.end - p.start) * FRAME_SECONDS);
+    // Best increasing choice of n - 1 pauses (dynamic programming):
+    // best[j][i] is the best score with text j ending at pause i.
     const k = n - 1;
     const m = pauses.length;
-    const score = (i: number, j: number) => {
-      const p = pauses[i];
-      const len = (p.end - p.start) * FRAME_SECONDS;
-      const center = (p.start + p.end) / 2;
-      return len - DRIFT_PENALTY * Math.abs(center - expected[j]) * FRAME_SECONDS;
-    };
     const best = Array.from({ length: k }, () => new Float64Array(m).fill(-Infinity));
     const from = Array.from({ length: k }, () => new Int32Array(m).fill(-1));
-    for (let i = 0; i < m; i++) best[0][i] = score(i, 0);
+    for (let i = 0; i < m; i++) best[0][i] = gain(pauses[i]) - misfit(spokenTo[i], 0);
     for (let j = 1; j < k; j++) {
-      let runMax = -Infinity;
-      let runArg = -1;
-      for (let i = 0; i < m; i++) {
-        if (i > 0 && best[j - 1][i - 1] > runMax) {
-          runMax = best[j - 1][i - 1];
-          runArg = i - 1;
-        }
-        if (runArg >= 0) {
-          best[j][i] = runMax + score(i, j);
-          from[j][i] = runArg;
+      for (let i = j; i < m; i++) {
+        for (let h = j - 1; h < i; h++) {
+          const score =
+            best[j - 1][h] + gain(pauses[i]) - misfit(spokenTo[i] - spokenTo[h], j);
+          if (score > best[j][i]) {
+            best[j][i] = score;
+            from[j][i] = h;
+          }
         }
       }
     }
-    let end = 0;
-    for (let i = 1; i < m; i++) if (best[k - 1][i] > best[k - 1][end]) end = i;
-    const picked: number[] = [];
+    let end = k - 1;
+    let endScore = -Infinity;
+    for (let i = k - 1; i < m; i++) {
+      const score = best[k - 1][i] - misfit(spoken - spokenTo[i], n - 1);
+      if (score > endScore) {
+        endScore = score;
+        end = i;
+      }
+    }
+    cuts = new Array<number>(k);
     for (let j = k - 1, i = end; j >= 0; j--) {
-      picked.unshift(i);
+      cuts[j] = Math.round((pauses[i].start + pauses[i].end) / 2);
       i = from[j][i];
     }
-    cuts = picked.map((i) => Math.round((pauses[i].start + pauses[i].end) / 2));
   }
 
   const bounds = [0, ...cuts, frames];

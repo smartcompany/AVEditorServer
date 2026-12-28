@@ -11,7 +11,9 @@ import {
   refundFeature,
   spendFeature,
 } from "@/lib/credit-accounts";
+import { featureCost } from "@/lib/credits";
 import type { CaptionUsage } from "@/lib/gemini";
+import { getPlansConfig } from "@/lib/plans-config-store";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 
 const INSTALL_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -50,6 +52,38 @@ export async function readMedia(
   if (media.length === 0) return fail("empty", 400);
   if (media.length > opts.maxBytes) return fail("too_large", 413);
   return { media, seconds };
+}
+
+/** Times [featureId]'s cost a run of [seconds] takes: one for
+ * every started stretch one ad covers (dashboard, 크레딧 · AI tab). An ad pays
+ * for a single one, so a longer run paid that way gets 402 `needs_credits`
+ * with `units`. A feature not sold for credits has only the ad: no limit. */
+export async function unitsForLength(
+  request: Request,
+  featureId: string,
+  seconds: number,
+): Promise<number | NextResponse> {
+  const config = await getPlansConfig();
+  const adSeconds = config.economy.adSeconds[featureId];
+  if (!adSeconds || featureCost(featureId, config) === 0) return 1;
+  const units = Math.max(1, Math.ceil(seconds / adSeconds));
+  if (units > 1 && !["credits", "pass", "free"].includes(request.headers.get("x-pay") ?? "")) {
+    return NextResponse.json({ error: "needs_credits", units }, { status: 402 });
+  }
+  return units;
+}
+
+/** As [unitsForLength] for captions, by `x-pay-seconds`: the length the app
+ * priced the run by. Apps up to 1.0.19 don't send it and pay once. */
+export async function captionUnits(
+  request: Request,
+  featureId: string,
+): Promise<number | NextResponse> {
+  const header = request.headers.get("x-pay-seconds");
+  if (header === null) return 1;
+  const seconds = Number(header);
+  if (!Number.isFinite(seconds) || seconds <= 0) return fail("bad_duration", 400);
+  return unitsForLength(request, featureId, seconds);
 }
 
 export type CreditCharge = { accountId: string; cost: number; balance: number };

@@ -6,6 +6,8 @@ import {
   type PlanTier,
   type PlansConfig,
   CREDIT_FEATURES,
+  MIN_AD_SECONDS,
+  defaultAdSeconds,
   defaultFeatureCosts,
 } from "@/lib/plans-config";
 import { getSupabaseAdmin, hasSupabaseConfig, storageBucket } from "@/lib/supabase";
@@ -76,6 +78,19 @@ function normalizeFeatureCosts(raw: unknown): Record<string, number> {
   return out;
 }
 
+/** Known features only, whole seconds in range; missing ones get the default. */
+function normalizeAdSeconds(raw: unknown): Record<string, number> {
+  const out = defaultAdSeconds();
+  if (raw && typeof raw === "object") {
+    for (const f of CREDIT_FEATURES) {
+      const v = Number((raw as Record<string, unknown>)[f.id]);
+      if (!f.adSeconds || !Number.isFinite(v)) continue;
+      out[f.id] = Math.min(f.adSeconds.max, Math.max(MIN_AD_SECONDS, Math.floor(v)));
+    }
+  }
+  return out;
+}
+
 /** Ensure all four tiers exist; fill gaps from defaults. */
 export function normalizePlansConfig(raw: PlansConfig): PlansConfig {
   const seed = defaultPlansConfig();
@@ -129,6 +144,7 @@ export function normalizePlansConfig(raw: PlansConfig): PlansConfig {
         Math.floor(raw.economy?.adRewardCredits ?? seed.economy.adRewardCredits),
       ),
       featureCosts: normalizeFeatureCosts(raw.economy?.featureCosts),
+      adSeconds: normalizeAdSeconds(raw.economy?.adSeconds),
     },
     plans,
   };

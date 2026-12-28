@@ -45,6 +45,13 @@ export type PlansEconomy = {
    * CREDIT_FEATURES). Edited on the dashboard's credits tab.
    */
   featureCosts: Record<string, number>;
+  /**
+   * Seconds one ad pays for, by feature id: of video for captions, of
+   * expected speech for the AI voice. Longer runs take
+   * credits: the feature's cost for every started stretch of this length.
+   * Edited on the credits tab.
+   */
+  adSeconds: Record<string, number>;
 };
 
 /** Features that can be paid with credits instead of an ad. Add new ones
@@ -54,15 +61,27 @@ export const CREDIT_FEATURES: {
   label: string;
   unit: string;
   defaultCost: number;
+  /** What one ad covers; null when a run has no length to go by. [max] is
+   * the longest run there is (captions) or the most that can be set. */
+  adSeconds: { of: "영상" | "음성"; default: number; max: number } | null;
 }[] = [
-  { id: "auto_captions", label: "자동 자막", unit: "1회", defaultCost: 30 },
-  { id: "scene_captions", label: "AI 장면 자막", unit: "1회", defaultCost: 30 },
-  { id: "auto_cut_ai", label: "AI 자동 컷", unit: "1회", defaultCost: 30 },
-  { id: "ai_narration", label: "AI 나레이션", unit: "1회", defaultCost: 20 },
+  { id: "auto_captions", label: "자동 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 300, max: 300 } },
+  { id: "scene_captions", label: "AI 장면 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 180, max: 180 } },
+  { id: "auto_cut_ai", label: "AI 자동 컷", unit: "1회", defaultCost: 30, adSeconds: null },
+  { id: "ai_narration", label: "AI 음성", unit: "1회", defaultCost: 20, adSeconds: { of: "음성", default: 90, max: 3600 } },
 ];
 
 export function defaultFeatureCosts(): Record<string, number> {
   return Object.fromEntries(CREDIT_FEATURES.map((f) => [f.id, f.defaultCost]));
+}
+
+/** Shortest length one ad can be set to cover. */
+export const MIN_AD_SECONDS = 10;
+
+export function defaultAdSeconds(): Record<string, number> {
+  return Object.fromEntries(
+    CREDIT_FEATURES.flatMap((f) => (f.adSeconds ? [[f.id, f.adSeconds.default]] : [])),
+  );
 }
 
 export type PlansConfig = {
@@ -90,6 +109,7 @@ export function defaultPlansConfig(): PlansConfig {
       startingCredits: 100,
       adRewardCredits: 25,
       featureCosts: defaultFeatureCosts(),
+      adSeconds: defaultAdSeconds(),
     },
     plans: [
       {
