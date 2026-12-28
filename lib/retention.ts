@@ -363,6 +363,7 @@ export function buildRetention(
       case "youtube_upload_failed":
       case "youtube_thumbnail_failed":
       case "auto_cut_failed":
+      case "video_cut_failed":
       case "auto_cut_themes_failed":
       case "purchase_failed":
       case "restore_failed":

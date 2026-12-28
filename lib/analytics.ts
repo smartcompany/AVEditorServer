@@ -54,6 +54,14 @@ export const ANALYTICS_EVENTS = [
   "auto_cut_suggest_open",
   "auto_cut_suggest_hide",
   "auto_cut_suggest_failed",
+  // cutting one video into separate files, or taking its sound
+  "video_cut_mode",
+  "video_cut_saved",
+  "video_cut_failed",
+  "video_cut_cancelled",
+  "video_cut_closed",
+  // crop / turn of a clip in the editor
+  "clip_framed",
   "auto_captions_open",
   "auto_captions_dismissed",
   "auto_captions_start",

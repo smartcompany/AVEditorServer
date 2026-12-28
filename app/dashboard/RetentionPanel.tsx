@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { CohortHeatmap, RetentionCurve, type CurvePoint } from "./RetentionCharts";
 import type { CrashReport } from "@/lib/retention";
+import type { VideoCutUsage } from "@/lib/video-cut-usage";
 
 import CrashPanel from "./CrashPanel";
-import { ui } from "./ui";
+import VideoCutPanel from "./VideoCutPanel";
+import { pct, ui } from "./ui";
 
 type Count = { key: string; count: number };
 type Ret = { eligible: number; returned: number };
@@ -74,6 +76,7 @@ type Report = {
   };
   errors: Count[];
   crashes: CrashReport;
+  videoCut: VideoCutUsage;
   screens: { screen: string; views: number; medianS: number }[];
 };
 
@@ -81,11 +84,6 @@ const PLACEMENT_LABELS: Record<string, string> = {
   auto_captions: "자동 자막",
   export_premium: "프리미엄 내보내기",
 };
-
-function pct(part: number, whole: number): string {
-  if (!whole) return "–";
-  return `${Math.round((part / whole) * 100)}%`;
-}
 
 function ret(r: Ret | undefined): string {
   if (!r || !r.eligible) return "–";
@@ -217,6 +215,8 @@ export default function RetentionPanel({ days, from }: { days: number; from: str
               </tbody>
             </table>
           </div>
+
+          <VideoCutPanel usage={data.videoCut} />
 
           <div style={ui.panel}>
             <h3 style={{ ...ui.h3, marginTop: 0 }}>유입 경로별 (Apple Search Ads 키워드)</h3>

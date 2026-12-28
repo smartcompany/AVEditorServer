@@ -171,3 +171,9 @@ export const ui: Record<string, CSSProperties> = {
   },
   td: { padding: "8px 6px", borderBottom: "1px solid #1e2433" },
 };
+
+/** Share as a whole percentage; "–" when there is nothing to divide by. */
+export function pct(part: number, whole: number): string {
+  if (!whole) return "–";
+  return `${Math.round((part / whole) * 100)}%`;
+}

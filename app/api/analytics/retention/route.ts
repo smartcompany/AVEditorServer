@@ -1,6 +1,7 @@
 import { authorizeDashboard } from "@/lib/dashboard-auth";
 import { FUNNEL, buildCrashes, buildRetention, fetchEvents, resolveBaseline, windowStart } from "@/lib/retention";
 import { hasSupabaseConfig } from "@/lib/supabase";
+import { buildVideoCutUsage } from "@/lib/video-cut-usage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ export async function GET(request: Request) {
         steps: FUNNEL,
         ...report,
         crashes: buildCrashes(rows),
+        videoCut: buildVideoCutUsage(rows, { storeOnly }),
       },
       { headers: { "Cache-Control": "no-store" } },
     );
