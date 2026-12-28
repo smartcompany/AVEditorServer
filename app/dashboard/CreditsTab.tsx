@@ -310,7 +310,7 @@ export default function CreditsTab() {
         </div>
         {captions && api.creditCalls > 0 && (
           <p style={ui.muted}>
-            자동 자막 크레딧 결제 1회당 AI 비용은 평균 {usd(api.calls ? api.costUsd / api.calls : 0)}{" "}
+            AI 오디오 자막 크레딧 결제 1회당 AI 비용은 평균 {usd(api.calls ? api.costUsd / api.calls : 0)}{" "}
             입니다. 크레딧 가격을 정할 때 참고하세요.
           </p>
         )}

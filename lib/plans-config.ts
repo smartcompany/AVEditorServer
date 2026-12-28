@@ -65,7 +65,7 @@ export const CREDIT_FEATURES: {
    * the longest run there is (captions) or the most that can be set. */
   adSeconds: { of: "영상" | "음성"; default: number; max: number } | null;
 }[] = [
-  { id: "auto_captions", label: "자동 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 300, max: 300 } },
+  { id: "auto_captions", label: "AI 오디오 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 300, max: 300 } },
   { id: "scene_captions", label: "AI 장면 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 180, max: 180 } },
   { id: "auto_cut_ai", label: "AI 자동 컷", unit: "1회", defaultCost: 30, adSeconds: null },
   { id: "ai_narration", label: "AI 음성", unit: "1회", defaultCost: 20, adSeconds: { of: "음성", default: 90, max: 3600 } },

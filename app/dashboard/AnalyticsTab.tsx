@@ -665,7 +665,7 @@ export function CaptionsCostPanel({ api }: { api: CaptionsApi }) {
   const perMinute = minutes ? api.costUsd / minutes : 0;
   return (
     <div style={{ ...ui.panel, marginTop: 16 }}>
-      <h3 style={{ ...ui.h3, marginTop: 0 }}>자동 자막 API 비용 (예상)</h3>
+      <h3 style={{ ...ui.h3, marginTop: 0 }}>AI 오디오 자막 API 비용 (예상)</h3>
       <div style={ui.cards}>
         <div style={ui.card}>
           <div style={ui.cardLabel}>예상 비용</div>
