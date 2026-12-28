@@ -118,6 +118,29 @@ function languageLabel(code: string): string {
   return `${KOREAN_NAMES.of(code)}(${own})`;
 }
 
+/** "1분 57초", or "48초" under a minute. */
+function spokenLength(seconds: number): string {
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  return minutes > 0 ? `${minutes}분 ${total % 60}초` : `${total}초`;
+}
+
+/** "01:02.5" → 62.5; NaN when it isn't a time. Asked for plain seconds, the
+ * model often wrote 1:02 as 102, which lost every caption past a minute. */
+function clockSeconds(v: unknown): number {
+  if (typeof v !== "string" || !/^\d+(:\d+){1,2}(\.\d+)?$/.test(v.trim())) return NaN;
+  return v.trim().split(":").reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+/** The model's answer with its clock times as seconds. */
+function readSceneCues(raw: unknown, seconds: number): CaptionCue[] {
+  if (!Array.isArray(raw)) return [];
+  return parseCues(
+    raw.map((c) => ({ ...c, start: clockSeconds(c?.start), end: clockSeconds(c?.end) })),
+    seconds,
+  );
+}
+
 /** Short on purpose (the user's own words): a long list of rules made the
  * captions worse. Limits belong in the code below, not here. */
 function buildPrompt(opts: {
@@ -132,10 +155,11 @@ function buildPrompt(opts: {
   const lines = [
     "너는 영상에 들어갈 나레이션에 해당하는 자막을 만드는 전문가야.",
     `원본은 원래 영상 파일인데 전송 용량을 줄이기 위해 ${opts.frameSeconds}초 단위로 화면을 넣어 영상을 보낸다.`,
-    `보낸 영상의 길이는 ${opts.seconds.toFixed(1)}초로 원본과 같다. 시작 시간과 끝나는 시간은 화면 장수가 아니라 이 영상의 재생 시간으로 적어줘.`,
+    `보낸 영상의 길이는 ${spokenLength(opts.seconds)}로 원본과 같다. 시작 시간과 끝나는 시간은 화면 장수가 아니라 이 영상의 재생 시간으로 적어줘.`,
     "이 영상에 들어갈 나레이션에 해당하는 자막을 만들어줘.",
     "장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 한 장면이 길면 새로운 이야기를 더해서, 영상 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘.",
     "장면이 바뀌는 순간에는 반드시 그 장면의 새 자막이 시작되게 해줘.",
+    "같은 장면이 이어지는 동안에도 말이 오래 끊기지 않게 자막을 계속 이어줘.",
     "오디오 트랙이 있으면 오디오 트랙도 참고해서 판단해줘.",
     `자막 하나는 띄어쓰기를 포함해 ${maxChars}자 이내로 짧게 쓰고, 긴 문장은 여러 자막으로 나눠줘.`,
     "자막에는 시작 시간과 끝나는 시간을 표시해줘.",
@@ -143,8 +167,8 @@ function buildPrompt(opts: {
     ...(opts.focus ? [`만든 사람의 요청: «${opts.focus}»`] : []),
     `모든 자막은 반드시 ${languageLabel(opts.language)}로 쓴다.`,
     "",
-    "아래 JSON 형식으로 답해줘. start와 end는 영상 시작부터 센 초다.",
-    '{"cues": [{"text": "자막", "start": 시작 초, "end": 끝나는 초}]}',
+    "아래 JSON 형식으로 답해줘. start와 end는 영상 시작부터의 시간이고 \"분:초\"로 적는다. 예: 1분 2초는 \"01:02.0\"",
+    '{"cues": [{"text": "자막", "start": "분:초", "end": "분:초"}]}',
   ];
   return lines.join("\n");
 }
@@ -158,8 +182,8 @@ const CUES_SCHEMA = {
         type: "OBJECT",
         properties: {
           text: { type: "STRING" },
-          start: { type: "NUMBER" },
-          end: { type: "NUMBER" },
+          start: { type: "STRING" },
+          end: { type: "STRING" },
         },
         required: ["text", "start", "end"],
         // Words first: with the times first they fall on an even grid.
@@ -192,7 +216,7 @@ export async function writeSceneCaptions(opts: {
     // Without it Gemini reads every frame of a 2 s clip twice.
     fps: 1 / opts.frameSeconds,
   });
-  const written = parseCues(json.cues, opts.seconds).slice(0, MAX_CUES);
+  const written = readSceneCues(json.cues, opts.seconds).slice(0, MAX_CUES);
   const cues = dropRepeats(written);
   const shown = timeCues(cues, opts.seconds).filter((c) => c.end > c.start);
   console.log(
