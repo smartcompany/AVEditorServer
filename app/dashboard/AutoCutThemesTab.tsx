@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type CSSProperties } from "react";
 import {
+  AUTO_CUT_THEME_SEED,
   CLIP_MS_RANGE,
   REPEAT_TO_MS_RANGE,
   THEME_LANGUAGES,
@@ -99,6 +100,15 @@ function Editor({
     setSelectedId(id);
   };
 
+  /** Themes that came with a later server version than the saved list. */
+  const missing = AUTO_CUT_THEME_SEED.items.filter(
+    ({ id }) => !catalog.items.some((item) => item.id === id),
+  );
+  const addMissing = () => {
+    change([...catalog.items, ...missing]);
+    setSelectedId(missing[0].id);
+  };
+
   const remove = () => {
     if (!selected) return;
     if (!window.confirm(`"${selected.titles.ko || selected.id}" 테마를 지울까요?`)) return;
@@ -142,6 +152,11 @@ function Editor({
           하나도 없으면 앱에서 자동 컷 버튼이 사라져요.
         </p>
         <div style={ui.actions}>
+          {missing.length > 0 && (
+            <button type="button" onClick={addMissing} disabled={saving} style={ui.btnGhost}>
+              기본 테마 {missing.length}개 가져오기
+            </button>
+          )}
           <button type="button" onClick={add} disabled={saving} style={ui.btnGhost}>
             테마 추가
           </button>

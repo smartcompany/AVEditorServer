@@ -118,7 +118,12 @@ export function draftTimeline(
     music: { id: track.id, title: track.title, artist: track.artist, startMs },
     scenes,
     effects,
-    hits: draftHits({ scenes, startMs, clipMs: style.clipMs }, channels, sampleRate, beats),
+    hits: draftHits(
+      { scenes, startMs, clipMs: style.clipMs, peakScene: peak === null ? undefined : peakScene },
+      channels,
+      sampleRate,
+      beats,
+    ),
   };
 }
 
@@ -128,7 +133,13 @@ export function draftTimeline(
  * transitions. Calm themes only move a little, in every other scene.
  */
 export function draftHits(
-  edit: { scenes: AutoCutScene[]; startMs: number; clipMs: number },
+  edit: {
+    scenes: AutoCutScene[];
+    startMs: number;
+    clipMs: number;
+    /** The one the song gets big with; found by loudness when not given. */
+    peakScene?: number;
+  },
   channels: Float32Array[],
   sampleRate: number,
   beats: Beats,
@@ -145,9 +156,9 @@ export function draftHits(
   let edge = 0;
   const edges = [0, ...scenes.map((scene) => (edge += scene.ms))];
   const beatAt = (ms: number) => Math.round(((ms + startMs) / 1000 - origin) / period);
-  let peakScene = 0;
+  let peakScene = edit.peakScene ?? 0;
   let most = RISE;
-  for (let i = 1; i < scenes.length; i++) {
+  for (let i = 1; edit.peakScene === undefined && i < scenes.length; i++) {
     const beat = beatAt(edges[i]);
     const rise = mean(levels, beat, beat + bar) - mean(levels, beat - bar, beat);
     if (rise > most) [most, peakScene] = [rise, i];
