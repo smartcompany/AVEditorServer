@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:credits": "npx --yes tsx scripts/test-credits.ts",
+    "test:experiments": "npx --yes tsx scripts/test-experiments.ts",
     "export:transitions": "npx --yes tsx scripts/export-transition-catalog.ts",
     "seed:transitions": "npx --yes tsx scripts/seed-transition-catalog.ts",
     "export:text-packs": "npx --yes tsx scripts/export-text-pack-catalog.ts",

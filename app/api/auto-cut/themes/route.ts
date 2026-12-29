@@ -1,3 +1,4 @@
+import { AUTO_CUT_EXAMPLE, AUTO_CUT_EXAMPLE_VERSION } from "@/lib/auto-cut-example";
 import { getAutoCutThemes, putAutoCutThemes } from "@/lib/auto-cut-theme-store";
 import { BEAT_MOTIONS, BEAT_MOTIONS_VERSION } from "@/lib/beat-hits";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
@@ -18,8 +19,14 @@ export async function GET() {
     return Response.json(
       {
         // These numbers only ever go up, so the sum changes when any does.
-        version: catalog.version + VIDEO_EFFECTS_VERSION + BEAT_MOTIONS_VERSION + version,
+        version:
+          catalog.version +
+          VIDEO_EFFECTS_VERSION +
+          BEAT_MOTIONS_VERSION +
+          AUTO_CUT_EXAMPLE_VERSION +
+          version,
         items: catalog.items.filter((item) => !item.hidden),
+        example: AUTO_CUT_EXAMPLE,
         looks: VIDEO_LOOKS,
         beatMotions: BEAT_MOTIONS,
         effects: VIDEO_EFFECTS.map((effect) => ({ ...effect, accessTier: tiers[effect.id] })),

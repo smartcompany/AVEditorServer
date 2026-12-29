@@ -56,6 +56,8 @@ export const MAX_ROWS = 200_000;
 /** Raw events since [since] (oldest first), paged past PostgREST's cap. */
 export async function fetchEvents(opts: {
   since: string;
+  /** Up to and including; none = now. */
+  until?: string | null;
   platform?: string | null;
   limit?: number;
   /** Only these event names. */
@@ -74,6 +76,7 @@ export async function fetchEvents(opts: {
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, Math.min(from + PAGE, limit) - 1);
+    if (opts.until) q = q.lte("created_at", opts.until);
     if (opts.platform) q = q.eq("platform", opts.platform);
     if (opts.events?.length) q = q.in("event", [...opts.events]);
     if (opts.install) q = q.eq("install_id", opts.install);

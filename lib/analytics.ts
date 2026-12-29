@@ -13,6 +13,8 @@ export const ANALYTICS_EVENTS = [
   "app_foreground",
   "screen_view",
   "screen_exit",
+  // an A/B test decided which screen a button opens (lib/experiments.ts)
+  "ab_exposure",
   "error_shown",
   "app_crash",
   // home / import

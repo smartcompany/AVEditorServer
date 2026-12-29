@@ -12,6 +12,7 @@ import AnalyticsTab from "./AnalyticsTab";
 import AutoCutThemesTab, { type ThemeChoice } from "./AutoCutThemesTab";
 import CreditsTab from "./CreditsTab";
 import BackgroundsTab from "./BackgroundsTab";
+import ExperimentsTab from "./ExperimentsTab";
 import LooksEffectsTab from "./LooksEffectsTab";
 import NoticesTab from "./NoticesTab";
 import PlansTab from "./PlansTab";
@@ -36,6 +37,7 @@ const TABS = [
   { id: "subscriptions", label: "구독" },
   { id: "revenue", label: "수익 (구독·광고)" },
   { id: "funnel", label: "사용자 흐름" },
+  { id: "experiments", label: "A/B 테스트" },
   { id: "credits", label: "크레딧 · AI" },
 ] as const;
 
@@ -163,6 +165,7 @@ export default function DashboardClient({
       {tab === "subscriptions" && <SubscriptionsTab />}
       {tab === "revenue" && <AnalyticsTab mode="revenue" />}
       {tab === "funnel" && <AnalyticsTab mode="funnel" />}
+      {tab === "experiments" && <ExperimentsTab />}
       {tab === "credits" && <CreditsTab />}
     </div>
   );

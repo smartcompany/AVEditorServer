@@ -79,6 +79,10 @@ export function buildVideoCutUsage(rows: EventRow[], opts: { storeOnly?: boolean
       case "editor_loaded":
         d.editor = true;
         break;
+      // Since the page opens before a video is picked.
+      case "screen_view":
+        if (p.screen === "video_cut") d.steps.add("opened");
+        break;
       case "media_pick_open":
         if (p.source === "cut") d.steps.add("opened");
         break;
