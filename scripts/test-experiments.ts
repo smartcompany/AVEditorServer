@@ -11,7 +11,7 @@ import {
 } from "../lib/experiments";
 import type { EventRow } from "../lib/retention";
 
-const [autoCut, videoCut] = EXPERIMENTS;
+const [autoCut, videoCut, newVideo] = EXPERIMENTS;
 const row = (id: string, event: string, at: string, props = {}): EventRow => ({
   install_id: id,
   platform: "ios",
@@ -58,6 +58,10 @@ assert.deepEqual(fresh.b, { exposed: 1, picked: 0, saved: 0, returnable: 1, retu
 assert.ok(videoCut.saved(row("x", "video_cut_cancelled", "2027-01-01T00:00:00", { saved: 1 })));
 assert.ok(!videoCut.saved(row("x", "video_cut_cancelled", "2027-01-01T00:00:00", { saved: 0 })));
 
+assert.ok(newVideo.picked(row("x", "media_pick_done", "2027-01-01T00:00:00", { source: "gallery", from: "editor" })));
+assert.ok(newVideo.saved(row("x", "export_completed", "2027-01-01T00:00:00")));
+assert.ok(!newVideo.saved(row("x", "export_completed", "2027-01-01T00:00:00", { auto_cut: "diary" })));
+
 const counts = (exposed: number, picked: number, saved = 0): Counts => ({
   exposed,
   picked,
@@ -101,10 +105,11 @@ const act = (action: object, day: number) =>
 assert.throws(() => act({ action: "start", share: 0 }, 1));
 act({ action: "start", share: 30 }, 1);
 assert.throws(() => act({ action: "start", share: 50 }, 2));
-const sent = () => appExperiments({ [autoCut.id]: state, [videoCut.id]: { fixed: "menu", run: null } });
+const sent = () => appExperiments({ [autoCut.id]: state, [videoCut.id]: { fixed: "menu", run: null }, [newVideo.id]: { fixed: "album", run: null } });
 assert.deepEqual(sent(), [
   { id: "auto_cut_intro", run: 1, a: "album", b: "menu", share: 30 },
   { id: "video_cut_intro", fixed: "menu" },
+  { id: "new_video_intro", fixed: "album" },
 ]);
 assert.throws(() => act({ action: "fix", variant: "example" }, 2));
 act({ action: "fix", variant: "album" }, 3);

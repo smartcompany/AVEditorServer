@@ -303,7 +303,10 @@ export function buildRetention(
       }
       const e = row.event;
       if (e === "media_pick_done" || e === "project_created" || e === "project_opened") t.steps.add("picked");
-      if (e === "editor_open" || e === "editor_loaded") t.steps.add("editor");
+      // An empty project counts once its first video is there.
+      if (e === "editor_open" ? props.empty !== true : e === "editor_loaded" && props.segments !== 0) {
+        t.steps.add("editor");
+      }
       if (EDIT_EVENTS.has(e)) t.steps.add("edited");
       if (e === "export_tap") t.steps.add("export_tap");
       if (e === "export_completed") t.steps.add("exported");
