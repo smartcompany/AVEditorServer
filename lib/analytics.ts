@@ -28,6 +28,8 @@ export const ANALYTICS_EVENTS = [
   "project_opened",
   // editing depth
   "project_created",
+  "project_saved",
+  "project_unsaved_exit",
   "editor_open",
   "editor_loaded",
   "editor_load_failed",
