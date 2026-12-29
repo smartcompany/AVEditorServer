@@ -39,8 +39,8 @@ export const EXPERIMENTS: readonly Experiment[] = [
     title: "자동 컷",
     question: "버튼을 누르면 무엇이 먼저 나올까?",
     a: { key: "album", label: "앨범 바로 열기" },
-    b: { key: "example", label: "예시 먼저 보기" },
-    initial: "example",
+    b: { key: "menu", label: "자동 컷 화면 먼저 보기" },
+    initial: "menu",
     picked: pickedFrom("auto_cut"),
     saved: (row) => row.event === "export_completed" && typeof row.props?.auto_cut === "string",
   },
@@ -85,7 +85,14 @@ const initialState = (e: Experiment): ExperimentState => ({ fixed: e.initial, ru
 /** Throws when storage cannot be read. */
 export async function getStates(): Promise<States> {
   const saved = ((await readStoredJson(OBJECT_KEY)) ?? {}) as States;
-  return Object.fromEntries(EXPERIMENTS.map((e) => [e.id, saved[e.id] ?? initialState(e)]));
+  return Object.fromEntries(
+    EXPERIMENTS.map((e) => {
+      const state = saved[e.id];
+      // A screen that is no longer one of the two counts as never set.
+      const known = state && [null, e.a.key, e.b.key].includes(state.fixed);
+      return [e.id, known ? state : initialState(e)];
+    }),
+  );
 }
 
 /** What the app gets. [share]: percent of people who see [b]. */

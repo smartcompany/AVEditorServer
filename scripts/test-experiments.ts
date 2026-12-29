@@ -33,18 +33,18 @@ const now = Date.parse("2027-01-04T12:00:00+09:00");
 const rows = [
   row("new", "first_open", "2027-01-01T10:00:00"),
   row("new", "media_pick_done", "2027-01-01T10:00:30", { source: "auto_cut" }), // before exposure
-  exposure("new", "2027-01-01T23:50:00", "example"),
-  exposure("new", "2027-01-01T23:51:00", "example"),
+  exposure("new", "2027-01-01T23:50:00", "menu"),
+  exposure("new", "2027-01-01T23:51:00", "menu"),
   row("new", "app_open", "2027-01-02T00:10:00"),
   exposure("old", "2027-01-02T10:00:00", "album"),
   row("old", "media_pick_done", "2027-01-02T10:01:00", { source: "cut" }), // the other tool
   row("old", "media_pick_done", "2027-01-02T10:02:00", { source: "auto_cut" }),
   row("old", "export_completed", "2027-01-02T10:03:00", {}), // not an auto cut
   row("old", "export_completed", "2027-01-03T13:00:00", { auto_cut: "diary" }), // after the end
-  exposure("again", "2027-01-02T10:00:00", "example"),
+  exposure("again", "2027-01-02T10:00:00", "menu"),
   row("again", "first_open", "2027-01-02T11:00:00", { reinstall: true }),
   row("again", "export_completed", "2027-01-02T12:00:00", { auto_cut: "diary" }),
-  exposure("today", "2027-01-03T11:00:00", "example"),
+  exposure("today", "2027-01-03T11:00:00", "menu"),
   exposure("late", "2027-01-03T13:00:00", "album"),
   exposure("testflight", "2027-01-02T10:00:00", "album", { installer: "testflight" }),
   exposure("lastRun", "2027-01-02T10:00:00", "album", { run: 1 }),
@@ -94,7 +94,7 @@ for (let i = 0; i < 2000; i++) {
 }
 assert.ok(falseWins / 2000 < 0.05, `false winners: ${falseWins / 20}%`);
 
-let state: ExperimentState = { fixed: "example", run: null };
+let state: ExperimentState = { fixed: "menu", run: null };
 const at = (day: number) => new Date(Date.UTC(2027, 0, day));
 const act = (action: object, day: number) =>
   (state = applyAction(state, { id: autoCut.id, ...action } as never, at(day)));
@@ -103,13 +103,13 @@ act({ action: "start", share: 30 }, 1);
 assert.throws(() => act({ action: "start", share: 50 }, 2));
 const sent = () => appExperiments({ [autoCut.id]: state, [videoCut.id]: { fixed: "menu", run: null } });
 assert.deepEqual(sent(), [
-  { id: "auto_cut_intro", run: 1, a: "album", b: "example", share: 30 },
+  { id: "auto_cut_intro", run: 1, a: "album", b: "menu", share: 30 },
   { id: "video_cut_intro", fixed: "menu" },
 ]);
-assert.throws(() => act({ action: "fix", variant: "menu" }, 2));
+assert.throws(() => act({ action: "fix", variant: "example" }, 2));
 act({ action: "fix", variant: "album" }, 3);
 assert.deepEqual(sent()[0], { id: "auto_cut_intro", fixed: "album" });
-act({ action: "fix", variant: "example" }, 5);
+act({ action: "fix", variant: "menu" }, 5);
 assert.equal(state.run?.endedAt, at(3).toISOString());
 act({ action: "start", share: 50 }, 6);
 assert.equal(state.run?.number, 2);
