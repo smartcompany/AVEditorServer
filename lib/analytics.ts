@@ -74,6 +74,7 @@ export const ANALYTICS_EVENTS = [
   "text_style_applied",
   "transition_applied",
   "music_added",
+  "music_duck_changed",
   "sticker_added",
   "sticker_replaced",
   "voice_record_started",
