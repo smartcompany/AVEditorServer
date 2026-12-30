@@ -1,6 +1,7 @@
 /** What the AI all-in-one makes of a model's answer (no network):
  * npm run test:all-in-one */
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 
 import {
   type AllInOneRequest,
@@ -175,16 +176,22 @@ const total = (shots: { start: number; end: number }[]) =>
 {
   const answer = { theme: "travel", shots: [{ start: "00:00.0", end: "00:30.0", transition: "none" }] };
   const read = (closing: unknown, opts = request) => readPlan({ ...answer, closing }, opts)!.closing;
-  const words = { text: "바람도 좋았던 하루 🌊", background: "bg_stars" };
-  assert.deepEqual(read(words), { text: "바람도 좋았던 하루", background: "bg_stars", transition: "dissolve" });
-  assert.equal(read({ ...words, background: "bg_checker" }), null);
+  const words = { text: "바람도 좋았던 하루 🌊", background: "bg_motion_stars" };
+  assert.deepEqual(read(words), { text: "바람도 좋았던 하루", background: "bg_motion_stars", transition: "dissolve" });
+  assert.equal(read({ ...words, background: "bg_stars" }), null);
   assert.equal(read({ ...words, text: " " }), null);
   assert.equal(read(undefined), null);
   assert.equal(read(words, { ...request, closing: false }), null);
   assert.ok(!buildPrompt({ ...request, closing: false }).includes("closing:"));
-  assert.ok(buildPrompt(request).includes("bg_stars(밤하늘의 별)"));
-  for (const id of Object.keys(CLOSING_BACKGROUNDS)) {
-    assert.ok(BACKGROUND_SEED_ITEMS.some((b) => b.id === id && !b.animated), id);
+  assert.ok(buildPrompt(request).includes("bg_motion_stars(은하수와 별똥별)"));
+  assert.equal(read({ ...words, background: "bg_motion_blob" })!.color, "#4A2F33");
+  // All of the moving ones and no others, each with its files.
+  assert.deepEqual(
+    Object.keys(CLOSING_BACKGROUNDS).sort(),
+    BACKGROUND_SEED_ITEMS.filter((b) => b.animated).map((b) => b.id).sort(),
+  );
+  for (const item of BACKGROUND_SEED_ITEMS) {
+    for (const file of [item.imageUrl, item.previewUrl!]) assert.ok(existsSync(`public/${file}`), file);
   }
   assert.ok(TRANSITION_CATALOG.items.some((t) => t.id === "dissolve") && !PREMIUM_TRANSITION_IDS.has("dissolve"));
 }

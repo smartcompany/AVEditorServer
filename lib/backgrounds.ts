@@ -61,6 +61,21 @@ export const BACKGROUND_SEED_ITEMS: BackgroundCatalogItem[] = [
   motion("bg_motion_blob", "Blob (Motion)", "blob"),
   motion("bg_motion_underwater", "Underwater (Motion)", "underwater"),
   motion("bg_motion_gradient", "Gradient (Motion)", "gradient"),
+  motion("bg_motion_stars", "Stars (Motion)", "stars"),
+  motion("bg_motion_aurora", "Aurora (Motion)", "aurora"),
+  motion("bg_motion_sunset", "Sunset (Motion)", "sunset"),
+  motion("bg_motion_city", "City Lights (Motion)", "city"),
+  motion("bg_motion_gold", "Gold Dust (Motion)", "gold"),
+  motion("bg_motion_snow", "Snow (Motion)", "snow"),
+  motion("bg_motion_petals", "Petals (Motion)", "petals"),
+  motion("bg_motion_rain", "Rain (Motion)", "rain"),
+  motion("bg_motion_fireflies", "Fireflies (Motion)", "fireflies"),
+  motion("bg_motion_clouds", "Clouds (Motion)", "clouds"),
+  motion("bg_motion_mountains", "Mountains (Motion)", "mountains"),
+  motion("bg_motion_embers", "Embers (Motion)", "embers"),
+  motion("bg_motion_neon", "Neon Grid (Motion)", "neon"),
+  motion("bg_motion_silk", "Silk (Motion)", "silk"),
+  motion("bg_motion_confetti", "Confetti (Motion)", "confetti"),
   bg("bg_curtain", "Curtain", "curtain"),
   bg("bg_organic", "Organic", "organic"),
   bg("bg_blob", "Blob", "blob"),
@@ -83,7 +98,7 @@ export const BACKGROUND_SEED_ITEMS: BackgroundCatalogItem[] = [
   bg("bg_triangles", "Triangles", "triangles"),
 ];
 
-export const BACKGROUND_CATALOG_SEED_VERSION = 2;
+export const BACKGROUND_CATALOG_SEED_VERSION = 3;
 
 export function buildBackgroundCatalog(baseUrl: string): BackgroundCatalog {
   const normalized = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;

@@ -55,16 +55,34 @@ const ZOOM_OFF_TRANSITION_SECONDS = 1;
 /** The movement (lib/beat-hits.ts) that stresses a moment, at its weakest. */
 const ZOOM: BeatHitKind = "zoom";
 const ZOOM_STRENGTH = Math.min(...BEAT_HIT_STRENGTHS.map((s) => s.strength));
+/** Text that shows on a light background. */
+const DARK_TEXT = "#4A2F33";
 /**
- * What the closing words may stand on: still backgrounds (lib/backgrounds.ts)
- * that are calm and dark enough for white text, as the model is told of them.
+ * What the closing words may stand on: the moving backgrounds
+ * (lib/backgrounds.ts), as the model is told of them. White text shows on all
+ * of them but those with a [color].
  */
-export const CLOSING_BACKGROUNDS: Record<string, string> = {
-  bg_stars: "밤하늘의 별",
-  bg_underwater: "푸른 바닷속",
-  bg_gradient: "보랏빛 밤",
-  bg_silk_orange: "노을빛 비단",
-  bg_curtain: "붉은 무대 커튼",
+export const CLOSING_BACKGROUNDS: Record<string, { look: string; color?: string }> = {
+  bg_motion_curtain: { look: "붉은 무대 커튼" },
+  bg_motion_organic: { look: "은은한 베이지 물결", color: DARK_TEXT },
+  bg_motion_blob: { look: "분홍 파스텔", color: DARK_TEXT },
+  bg_motion_underwater: { look: "푸른 바닷속" },
+  bg_motion_gradient: { look: "보랏빛 밤" },
+  bg_motion_stars: { look: "은하수와 별똥별" },
+  bg_motion_aurora: { look: "오로라" },
+  bg_motion_sunset: { look: "노을 지는 바다" },
+  bg_motion_city: { look: "도시의 밤 불빛" },
+  bg_motion_gold: { look: "반짝이는 금빛 가루" },
+  bg_motion_snow: { look: "눈 내리는 밤" },
+  bg_motion_petals: { look: "흩날리는 벚꽃잎" },
+  bg_motion_rain: { look: "비 오는 밤의 창가" },
+  bg_motion_fireflies: { look: "반딧불이 나는 숲" },
+  bg_motion_clouds: { look: "구름이 흐르는 파란 하늘" },
+  bg_motion_mountains: { look: "안개 낀 산의 새벽" },
+  bg_motion_embers: { look: "모닥불 불씨" },
+  bg_motion_neon: { look: "복고풍 네온" },
+  bg_motion_silk: { look: "주황빛 비단" },
+  bg_motion_confetti: { look: "축하 색종이" },
 };
 /** Leads softly from the last shot to the closing words. */
 const CLOSING_TRANSITION = "dissolve";
@@ -111,7 +129,13 @@ export type EffectSpan = { effect: string; start: number; end: number };
 export type MovementHit = { kind: BeatHitKind; at: number; strength: number };
 
 /** Words on a background after the last shot. */
-export type Closing = { text: string; background: string; transition: string };
+export type Closing = {
+  text: string;
+  background: string;
+  transition: string;
+  /** #RRGGBB; absent = white. */
+  color?: string;
+};
 
 export type AllInOnePlan = {
   theme: string;
@@ -235,7 +259,7 @@ export function buildPrompt(opts: AllInOneRequest): string {
       : []),
     ...(opts.closing
       ? [
-          `closing: 영상이 끝난 뒤 배경 화면에 띄울 마무리 말과 그 뒤에 깔 배경. text는 이 영상에서 있었던 일을 돌아보며 끝맺는 한 문장으로, 띄어쓰기를 포함해 ${closingLimit(opts.language)}자 이내. 어느 영상에나 붙일 수 있는 뻔한 인사말은 쓰지 마. background는 ${Object.entries(CLOSING_BACKGROUNDS).map(([id, look]) => `${id}(${look})`).join(", ")}`,
+          `closing: 영상이 끝난 뒤 배경 화면에 띄울 마무리 말과 그 뒤에 깔 배경. text는 이 영상에서 있었던 일을 돌아보며 끝맺는 한 문장으로, 띄어쓰기를 포함해 ${closingLimit(opts.language)}자 이내. 어느 영상에나 붙일 수 있는 뻔한 인사말은 쓰지 마. background는 ${Object.entries(CLOSING_BACKGROUNDS).map(([id, { look }]) => `${id}(${look})`).join(", ")}`,
         ]
       : []),
     ...(opts.wish ? [`만든 사람의 요청: «${opts.wish}»`] : []),
@@ -535,7 +559,8 @@ function readClosing(raw: unknown, language: string): Closing | null {
   const words = cleanLine(text, closingLimit(language) * 1.5);
   if (!words || typeof background !== "string") return null;
   if (!Object.hasOwn(CLOSING_BACKGROUNDS, background)) return null;
-  return { text: words, background, transition: CLOSING_TRANSITION };
+  const { color } = CLOSING_BACKGROUNDS[background];
+  return { text: words, background, transition: CLOSING_TRANSITION, ...(color ? { color } : {}) };
 }
 
 /** The model's answer as a plan, or null when it has nothing to show. */
