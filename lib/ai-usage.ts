@@ -20,7 +20,7 @@ export const AI_ACTIONS: AiAction[] = [
   { id: "auto_captions", label: "AI 오디오 자막" },
   { id: SCENE_FEATURE_ID, label: "AI 장면 자막" },
   { id: AUTO_CUT_AI_FEATURE_ID, label: "AI 자동 컷" },
-  { id: ALL_IN_ONE_FEATURE_ID, label: "AI 올인원" },
+  { id: ALL_IN_ONE_FEATURE_ID, label: "AI 뚝딱" },
   { id: NARRATION_FEATURE_ID, label: "AI 나레이션" },
 ];
 
