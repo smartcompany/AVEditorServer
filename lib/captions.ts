@@ -44,7 +44,7 @@ export const LANGUAGE_NAMES: Record<string, string> = {
   tr: "Turkish",
 };
 
-function buildPrompt(language: string | null): string {
+export function buildPrompt(language: string | null, skipSongs = false): string {
   const name = language ? LANGUAGE_NAMES[language] : undefined;
   const lang = name
     ? `The speech is in ${name}. Transcribe it in ${name}.`
@@ -54,10 +54,15 @@ function buildPrompt(language: string | null): string {
     "Split it into caption cues of at most about 20 Korean/Japanese/Chinese characters or 40 Latin characters, at natural phrase boundaries.",
     "Give each cue's start and end time in seconds (decimals) from the start of the audio.",
     "Omit music, noises and non-speech sounds. If there is no speech, return an empty cues array.",
+    ...(skipSongs
+      ? [
+          "For each cue set sung: true when the words are sung, such as the lyrics of a song that is played or performed, and false when a person says them, also over music.",
+        ]
+      : []),
   ].join(" ");
 }
 
-const RESPONSE_SCHEMA = {
+const responseSchema = (skipSongs: boolean) => ({
   type: "OBJECT",
   properties: {
     language: { type: "STRING" },
@@ -69,13 +74,19 @@ const RESPONSE_SCHEMA = {
           start: { type: "NUMBER" },
           end: { type: "NUMBER" },
           text: { type: "STRING" },
+          ...(skipSongs ? { sung: { type: "BOOLEAN" } } : {}),
         },
-        required: ["start", "end", "text"],
+        required: ["start", "end", "text", ...(skipSongs ? ["sung"] : [])],
       },
     },
   },
   required: ["cues"],
-};
+});
+
+/** [raw] cues without the words of songs. */
+export function spokenOnly(raw: unknown): unknown {
+  return Array.isArray(raw) ? raw.filter((cue) => cue?.sung !== true) : raw;
+}
 
 /** Reads `[{start, end, text}]` from a model answer: drops broken rows, keeps
  * times inside [seconds], sorted by start. */
@@ -100,6 +111,8 @@ export async function transcribeAudio(opts: {
   mimeType: string;
   seconds: number;
   language: string | null;
+  /** Leaves out the lyrics of songs. */
+  skipSongs: boolean;
 }): Promise<{
   language: string | null;
   cues: CaptionCue[];
@@ -111,17 +124,18 @@ export async function transcribeAudio(opts: {
     model,
     media: opts.audio,
     mimeType: opts.mimeType,
-    prompt: buildPrompt(opts.language),
-    schema: RESPONSE_SCHEMA,
+    prompt: buildPrompt(opts.language, opts.skipSongs),
+    schema: responseSchema(opts.skipSongs),
     temperature: 0,
     // Fast speech takes up to ~65 tokens a second. Music and noise can make
     // the model repeat one line until the time is up.
     maxOutputTokens: Math.round(1_000 + opts.seconds * 80),
     firstTryMs: Math.round(15_000 + opts.seconds * 150),
   });
-  const cues = parseCues(json.cues, opts.seconds);
+  const all = parseCues(json.cues, opts.seconds);
+  const cues = opts.skipSongs ? parseCues(spokenOnly(json.cues), opts.seconds) : all;
   console.log(
-    `[captions] ${model} ${opts.seconds.toFixed(1)}s lang=${opts.language ?? "auto"} cues=${cues.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+    `[captions] ${model} ${opts.seconds.toFixed(1)}s lang=${opts.language ?? "auto"} cues=${cues.length} sung=${all.length - cues.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   return {
     language: typeof json.language === "string" ? json.language : null,

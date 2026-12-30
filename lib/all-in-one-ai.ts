@@ -241,7 +241,7 @@ export function buildPrompt(opts: AllInOneRequest): string {
     `전환 설명: ${transitionsOfAll(opts.themes).map((id) => `${id}(${transitionName(id)})`).join(", ")}`,
     ...(opts.effects.length > 0
       ? [
-          `effects: 화면 위에 몇 초 동안 까는 움직이는 효과. 없어도 되는 영상이면 비워두고, 꼭 필요한 순간이 있을 때만 넣어줘. ${opts.effects.map((e) => `${e.id}(${e.titles.ko})`).join(", ")}`,
+          `effects: 화면 위에 까는 움직이는 효과. 대부분의 영상에는 필요 없으니 비워둬. 생일 축하에 색종이처럼 화면 속 일과 효과가 딱 맞는 순간이 있을 때만 그 순간에 몇 초 넣고, 분위기만 내려고 넣지는 마. ${opts.effects.map((e) => `${e.id}(${e.titles.ko})`).join(", ")}`,
         ]
       : []),
     "zooms: 화면을 살짝 확대해 강조할 순간의 시간. 꼭 강조해야 할 순간이 있을 때만 넣고, 없으면 비워둬.",

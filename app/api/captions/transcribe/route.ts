@@ -34,7 +34,7 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  * text}] }` with times in seconds from the start of the audio.
  *
  * `x-pay`: `ad` (default), `pass` (a saved free run), `run` (part of an AI
- * all-in-one run, which is paid on its own route) or `credits`.
+ * all-in-one run, which is paid on its own route; without song lyrics) or `credits`.
  * `x-pay: credits` (+ `x-install-id`, the credit device key) charges the
  * dashboard-set auto captions cost first and refunds it if recognition
  * fails (`refunded`); the response then carries `balance`. When it finds no
@@ -73,6 +73,8 @@ export async function POST(request: Request) {
       mimeType: "audio/mp4",
       seconds,
       language,
+      // Someone who captions a song wants its words; a finished video does not.
+      skipSongs: request.headers.get("x-pay") === "run",
     });
     // No speech found: older apps get the credits back; newer ones
     // (`x-no-speech: pass`) give the user a free run instead.

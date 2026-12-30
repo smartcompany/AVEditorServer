@@ -14,6 +14,7 @@ import {
   readShots,
   transitionsOf,
 } from "@/lib/all-in-one-ai";
+import { buildPrompt as buildCaptionPrompt, parseCues, spokenOnly } from "@/lib/captions";
 import { AUTO_CUT_THEME_SEED, type AutoCutThemeItem } from "@/lib/auto-cut-themes";
 import { VIDEO_EFFECTS } from "@/lib/video-effects";
 import { BACKGROUND_SEED_ITEMS } from "@/lib/backgrounds";
@@ -82,6 +83,18 @@ const total = (shots: { start: number; end: number }[]) =>
   );
   assert.deepEqual([a.start, a.end, b.start, b.end], [5, 14, 14, 20]);
   assert.equal(readShots([{ start: "00:05.0", end: "00:11.0" }], clips, speech, [])[0].end, 10);
+}
+// Lyrics are left out, and only this feature asks about them.
+{
+  const cues = [
+    { start: 1, end: 2, text: "안녕", sung: false },
+    { start: 3, end: 4, text: "sadece aşk", sung: true },
+    { start: 5, end: 6, text: "또 봐" },
+  ];
+  assert.deepEqual(parseCues(spokenOnly(cues), 10).map((c) => c.text), ["안녕", "또 봐"]);
+  assert.deepEqual(parseCues(spokenOnly(null), 10), []);
+  assert.ok(buildCaptionPrompt(null, true).includes("sung"));
+  assert.ok(!buildCaptionPrompt("ko").includes("sung"));
 }
 // Near the wanted length, from both sides, without losing the talk.
 {
