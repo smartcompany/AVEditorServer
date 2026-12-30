@@ -9,13 +9,14 @@ import {
   readMoments,
   readPlan,
   readShots,
+  transitionsOf,
 } from "@/lib/all-in-one-ai";
-import type { AutoCutThemeItem } from "@/lib/auto-cut-themes";
+import { AUTO_CUT_THEME_SEED, type AutoCutThemeItem } from "@/lib/auto-cut-themes";
 import { issueRunToken, issueTextsToken, verifyRunToken } from "@/lib/narration";
 
 process.env.GEMINI_API_KEY = "test";
 
-const theme = { id: "travel", titles: { ko: "여행", en: "Travel" }, musicGenre: "travel" } as unknown as AutoCutThemeItem;
+const theme = { id: "travel", titles: { ko: "여행", en: "Travel" }, musicGenre: "travel", transitionIds: ["slowpush", "dissolve", "no-such"] } as unknown as AutoCutThemeItem;
 const clips = [
   { photo: false, start: 0, end: 60 },
   { photo: true, start: 60, end: 64 },
@@ -41,17 +42,23 @@ const total = (shots: { start: number; end: number }[]) =>
 {
   const shots = readShots(
     [
-      { start: "01:10.0", end: "01:20.0", newScene: true },
-      { start: "00:55.0", end: "01:04.0", newScene: false },
-      { start: "00:50.0", end: "00:57.0", newScene: false },
+      { start: "01:10.0", end: "01:20.0", transition: "slowpush" },
+      { start: "00:55.0", end: "01:04.0", transition: "none" },
+      { start: "00:50.0", end: "00:57.0", transition: "whipleft" },
       { start: "x", end: "00:03.0" },
     ],
     clips,
     [],
+    ["slowpush"],
   );
   assert.deepEqual(
     shots.map((s) => [s.clip, s.start, s.end]),
     [[0, 50, 57], [0, 57, 60], [1, 60, 64], [2, 70, 80]],
+  );
+  // One of another theme still marks a new scene; the app picks for it.
+  assert.deepEqual(
+    shots.map((s) => [s.newScene, s.transition]),
+    [[true, null], [false, null], [true, null], [true, "slowpush"]],
   );
 }
 // Sentences stay whole or go.
@@ -63,13 +70,14 @@ const total = (shots: { start: number; end: number }[]) =>
     ],
     clips,
     speech,
+    [],
   );
   assert.deepEqual([a.start, a.end, b.start, b.end], [5, 14, 14, 20]);
-  assert.equal(readShots([{ start: "00:05.0", end: "00:11.0" }], clips, speech)[0].end, 10);
+  assert.equal(readShots([{ start: "00:05.0", end: "00:11.0" }], clips, speech, [])[0].end, 10);
 }
 // Near the wanted length, from both sides, without losing the talk.
 {
-  const shot = (start: number, end: number, clip = 0) => ({ clip, start, end, newScene: false });
+  const shot = (start: number, end: number, clip = 0) => ({ clip, start, end, newScene: false, transition: null });
   const long = fitLength([shot(0, 20), shot(22, 58), shot(64, 118, 2)], 30, clips, speech);
   assert.ok(total(long) >= 25 && total(long) <= 34.6, `${total(long)}`);
   assert.deepEqual([long[0].start, long[0].end], [0, 20]);
@@ -87,7 +95,7 @@ const total = (shots: { start: number; end: number }[]) =>
     {
       theme: "travel",
       title: "제주에서 보낸 하루 🌊",
-      shots: [{ start: "00:00.0", end: "00:20.0", newScene: true }, { start: "01:04.0", end: "01:14.0", newScene: true }],
+      shots: [{ start: "00:00.0", end: "00:20.0", transition: "none" }, { start: "01:04.0", end: "01:14.0", transition: "dissolve" }],
       captions: [
         { text: "드디어 도착!", start: "00:01.0", end: "00:20.0" },
         { text: "드디어 도착!", start: "00:05.0", end: "00:08.0" },
@@ -97,6 +105,7 @@ const total = (shots: { start: number; end: number }[]) =>
     },
     request,
   )!;
+  assert.equal(plan.shots.at(-1)!.transition, "dissolve");
   assert.equal(plan.title, "제주에서 보낸 하루");
   assert.deepEqual(plan.captions.map((c) => [c.text, c.start]), [["드디어 도착!", 1], ["바다가 보여요", 65]]);
   assert.ok(plan.captions[0].end < 5);
@@ -106,11 +115,15 @@ const total = (shots: { start: number; end: number }[]) =>
 // Only what was asked for is in the prompt.
 {
   const prompt = buildPrompt(request);
-  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "00:00.0-01:00.0", "30초"]) {
+  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "slowpush", "00:00.0-01:00.0", "30초"]) {
     assert.ok(prompt.includes(part), part);
   }
   const plain = buildPrompt({ ...request, captions: false, soundWords: false, speech: [], wish: "", length: 180 });
   for (const part of ["captions:", "soundWords:", "요청", "사람이 하는 말"]) assert.ok(!plain.includes(part), part);
+}
+// Every theme has something to join scenes with.
+for (const item of AUTO_CUT_THEME_SEED.items) {
+  assert.ok(transitionsOf(item).length > 0, item.id);
 }
 // The voice token covers the run's captions and nothing else.
 {

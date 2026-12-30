@@ -19,6 +19,7 @@ import {
   spokenLength,
   timeCues,
 } from "@/lib/scene-captions";
+import { PREMIUM_TRANSITION_IDS, TRANSITION_CATALOG } from "@/lib/transitions";
 
 export const ALL_IN_ONE_FEATURE_ID = "all_in_one";
 /** Server-written event with the cost of each call. */
@@ -36,6 +37,8 @@ const SHORT_SHOT_SECONDS = 2;
 const LENGTH_SLACK = 0.15;
 /** Less than this share of what was wanted gets filled up. */
 const MIN_FILL = 0.7;
+/** In place of a transition: the same scene goes on. */
+const NO_TRANSITION = "none";
 /** Safety limits only, for a runaway answer. */
 const MAX_SOUND_WORDS = 20;
 const MAX_SPEECH_LINES = 200;
@@ -64,6 +67,8 @@ export type AllInOneShot = {
   end: number;
   /** Another place or moment begins here. */
   newScene: boolean;
+  /** The theme's transition that leads into it; null = the app takes one. */
+  transition: string | null;
 };
 
 export type SoundWord = { text: string; at: number; side: "left" | "right" };
@@ -112,6 +117,17 @@ const clock = (seconds: number) => {
   return `${String(minutes).padStart(2, "0")}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
 };
 
+/** Ids of the transitions of [theme], each once and without the paid ones: the
+ * app would leave those out. */
+export function transitionsOf(theme: AutoCutThemeItem): string[] {
+  const ids = theme.timeline
+    ? theme.timeline.scenes.flatMap((s) => s.transitionId ?? [])
+    : theme.transitionIds;
+  return [...new Set(ids)].filter(
+    (id) => TRANSITION_CATALOG.items.some((t) => t.id === id) && !PREMIUM_TRANSITION_IDS.has(id),
+  );
+}
+
 /** Short on purpose, like the scene caption prompt: a long list of rules made
  * the captions worse. Limits belong in the code below, not here. */
 export function buildPrompt(opts: AllInOneRequest): string {
@@ -131,12 +147,13 @@ export function buildPrompt(opts: AllInOneRequest): string {
       : []),
     "",
     "story: 무슨 영상인지 한 문장으로 먼저 정리해줘.",
-    `theme: 영상 분위기에 가장 어울리는 것 하나의 id. ${opts.themes.map((t) => `${t.id}(${t.titles.ko}, ${t.musicGenre} 음악)`).join(", ")}`,
+    `theme: 영상 분위기에 가장 어울리는 것 하나의 id. ${opts.themes.map((t) => `${t.id}(${t.titles.ko}, ${t.musicGenre} 음악, 전환: ${transitionsOf(t).join("·") || NO_TRANSITION})`).join(", ")}`,
     `title: 이 영상을 올릴 때 붙일 제목. 띄어쓰기를 포함해 ${titleLimit(opts.language)}자 이내.`,
     goal < opts.seconds * 0.95
       ? `shots: 완성된 영상에 남길 구간을 시간 순서대로. 남긴 구간을 모두 더해 ${spokenLength(goal)} 정도가 되게, 볼 만한 순간을 처음부터 끝까지 고르게 골라줘.`
       : "shots: 완성된 영상에 남길 구간을 시간 순서대로. 흔들리거나 어둡거나 지루하게 반복되는 부분만 빼고 거의 다 남겨줘.",
-    "말하는 도중에는 자르지 마. 장소나 상황이 바뀌는 구간은 newScene을 true로 해줘.",
+    "말하는 도중에는 자르지 마.",
+    "transition: 장소나 상황이 바뀌는 구간은 고른 theme의 전환 중 그 장면으로 넘어갈 때 가장 어울리는 것, 그대로 이어지는 구간은 none.",
     ...(opts.captions
       ? [
           "captions: 남긴 구간에 들어갈 나레이션에 해당하는 자막. 장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘.",
@@ -167,12 +184,16 @@ function planSchema(opts: AllInOneRequest) {
       propertyOrdering: Object.keys(properties),
     },
   });
+  const transitions = [
+    NO_TRANSITION,
+    ...new Set(opts.themes.flatMap((t) => transitionsOf(t))),
+  ];
   const properties: Record<string, object> = {
     // What it is about is settled before anything is chosen.
     story: text,
     theme: { type: "STRING", enum: opts.themes.map((t) => t.id) },
     title: text,
-    shots: list({ start: text, end: text, newScene: { type: "BOOLEAN" } }),
+    shots: list({ start: text, end: text, transition: { type: "STRING", enum: transitions } }),
     // Words first: with the times first they fall on an even grid.
     ...(opts.captions ? { captions: list({ text, start: text, end: text }) } : {}),
     ...(opts.soundWords
@@ -205,6 +226,8 @@ export function readShots(
   raw: unknown,
   clips: SentClip[],
   speech: CaptionCue[],
+  /** Of the chosen theme. */
+  transitions: string[],
 ): AllInOneShot[] {
   if (!Array.isArray(raw)) return [];
   const parts: AllInOneShot[] = [];
@@ -218,7 +241,14 @@ export function readShots(
       const start = Math.max(from, c.start);
       const end = Math.min(to, c.end);
       if (end - start < MIN_SHOT_SECONDS) return;
-      parts.push({ clip, start, end, newScene: !first || item.newScene === true });
+      const picked = first && typeof item.transition === "string" ? item.transition : NO_TRANSITION;
+      parts.push({
+        clip,
+        start,
+        end,
+        newScene: !first || picked !== NO_TRANSITION,
+        transition: transitions.includes(picked) ? picked : null,
+      });
       first = false;
     });
   }
@@ -260,7 +290,11 @@ export function fitLength(
       };
       const drop = pool.reduce((a, b) => (gap(b) < gap(a) ? b : a));
       const i = fitted.indexOf(drop);
-      if (drop.newScene && fitted[i + 1]) fitted[i + 1].newScene = true;
+      const next = fitted[i + 1];
+      if (drop.newScene && next && !next.newScene) {
+        next.newScene = true;
+        next.transition = drop.transition;
+      }
       fitted.splice(i, 1);
     }
     // One long talk is all there is.
@@ -315,9 +349,11 @@ export function readPlan(
   opts: AllInOneRequest,
 ): AllInOnePlan | null {
   const theme = opts.themes.find((t) => t.id === json.theme);
+  if (!theme) return null;
   const goal = Math.min(opts.length, opts.seconds);
-  const shots = fitLength(readShots(json.shots, opts.clips, opts.speech), goal, opts.clips, opts.speech);
-  if (!theme || shots.length === 0) return null;
+  const own = transitionsOf(theme);
+  const shots = fitLength(readShots(json.shots, opts.clips, opts.speech, own), goal, opts.clips, opts.speech);
+  if (shots.length === 0) return null;
   return {
     theme: theme.id,
     title: cleanLine(json.title, titleLimit(opts.language)),

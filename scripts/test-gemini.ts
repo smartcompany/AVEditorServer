@@ -33,6 +33,7 @@ function answer(replies: Reply[]) {
             content: { parts: [{ text: reply.text ?? '{"ok":true}' }] },
           },
         ],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
       }),
       { status: reply.status },
     );
@@ -62,8 +63,11 @@ async function main() {
 
   // Caught in a loop: once more, less strictly.
   answer([{ status: 200, finish: "MAX_TOKENS", text: '{"a' }, { status: 200 }]);
-  assert.deepEqual((await ask()).json, { ok: true });
+  const looped = await ask();
+  assert.deepEqual(looped.json, { ok: true });
   assert.deepEqual(temperatures(), [0, 0.5]);
+  // Both answers are paid for.
+  assert.deepEqual([looped.usage.inputTokens, looped.usage.outputTokens], [20, 10]);
 
   answer([
     { status: 200, finish: "MAX_TOKENS" },

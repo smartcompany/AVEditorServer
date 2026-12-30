@@ -236,6 +236,7 @@ export async function recordUsage(
           input_tokens: usage.inputTokens,
           output_tokens: usage.outputTokens,
           cost_usd: Number(usage.costUsd.toFixed(6)),
+          ...(usage.ms === undefined ? {} : { ms: usage.ms }),
           language: usage.language ?? "auto",
           cues: usage.results,
           paid: paidWith(

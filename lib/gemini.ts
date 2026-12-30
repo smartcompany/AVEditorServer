@@ -32,6 +32,8 @@ export type CaptionUsage = {
   outputTokens: number;
   /** Estimated USD for this call. */
   costUsd: number;
+  /** How long the answer took, with its retries. */
+  ms?: number;
 };
 
 export function estimateUsage(
@@ -131,6 +133,8 @@ export async function generateJson(opts: {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.model)}:generateContent`;
   const startedAt = Date.now();
   let stuck = false;
+  // An answer that was cut off is billed too.
+  const wasted = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const left = () => BUDGET_MS - (Date.now() - startedAt);
   let data: GeminiAnswer;
   for (let attempt = 1; ; attempt++) {
@@ -165,6 +169,10 @@ export async function generateJson(opts: {
     if (data.candidates?.[0]?.finishReason !== "MAX_TOKENS") break;
     console.error(`[${opts.tag}] gemini answer too long (try ${attempt})`);
     if (last || left() < MIN_RETRY_MS) throw new CaptionError("upstream_too_long", 502);
+    const cut = estimateUsage(opts.model, data.usageMetadata);
+    wasted.inputTokens += cut.inputTokens;
+    wasted.outputTokens += cut.outputTokens;
+    wasted.costUsd += cut.costUsd;
     stuck = true;
   }
   const text = data.candidates?.[0]?.content?.parts
@@ -181,8 +189,15 @@ export async function generateJson(opts: {
   if (!json || typeof json !== "object") {
     throw new CaptionError("upstream_bad_json", 502);
   }
+  const usage = estimateUsage(opts.model, data.usageMetadata);
   return {
     json: json as Record<string, unknown>,
-    usage: estimateUsage(opts.model, data.usageMetadata),
+    usage: {
+      model: opts.model,
+      inputTokens: usage.inputTokens + wasted.inputTokens,
+      outputTokens: usage.outputTokens + wasted.outputTokens,
+      costUsd: usage.costUsd + wasted.costUsd,
+      ms: Date.now() - startedAt,
+    },
   };
 }
