@@ -50,9 +50,24 @@ const MAX_EFFECT_SECONDS = 6;
 const MAX_ZOOMS = 20;
 /** Closer together the picture would throb. */
 const ZOOM_GAP_SECONDS = 2;
+/** This close to a transition a zoom is lost in it. */
+const ZOOM_OFF_TRANSITION_SECONDS = 1;
 /** The movement (lib/beat-hits.ts) that stresses a moment, at its weakest. */
 const ZOOM: BeatHitKind = "zoom";
 const ZOOM_STRENGTH = Math.min(...BEAT_HIT_STRENGTHS.map((s) => s.strength));
+/**
+ * What the closing words may stand on: still backgrounds (lib/backgrounds.ts)
+ * that are calm and dark enough for white text, as the model is told of them.
+ */
+export const CLOSING_BACKGROUNDS: Record<string, string> = {
+  bg_stars: "밤하늘의 별",
+  bg_underwater: "푸른 바닷속",
+  bg_gradient: "보랏빛 밤",
+  bg_silk_orange: "노을빛 비단",
+  bg_curtain: "붉은 무대 커튼",
+};
+/** Leads softly from the last shot to the closing words. */
+const CLOSING_TRANSITION = "dissolve";
 
 export type AllInOneRequest = {
   seconds: number;
@@ -69,6 +84,8 @@ export type AllInOneRequest = {
   length: AllInOneLength;
   captions: boolean;
   soundWords: boolean;
+  /** Closing words on a background after the last shot. */
+  closing: boolean;
   /** What the person asked for, or "". */
   wish: string;
 };
@@ -93,6 +110,9 @@ export type EffectSpan = { effect: string; start: number; end: number };
 /** A movement of the whole picture. */
 export type MovementHit = { kind: BeatHitKind; at: number; strength: number };
 
+/** Words on a background after the last shot. */
+export type Closing = { text: string; background: string; transition: string };
+
 export type AllInOnePlan = {
   theme: string;
   title: string;
@@ -106,6 +126,7 @@ export type AllInOnePlan = {
   soundWords: SoundWord[];
   effects: EffectSpan[];
   hits: MovementHit[];
+  closing: Closing | null;
 };
 
 /** Free text effect for the sound words (id in the text pack catalog). */
@@ -159,10 +180,16 @@ const transitionsOfAll = (themes: AutoCutThemeItem[]) => [
 const transitionName = (id: string) =>
   TRANSITION_CATALOG.items.find((t) => t.id === id)?.titles.ko ?? id;
 
+/** Written in letters twice as wide as Latin ones. */
+const isWide = (language: string) => ["ko", "ja", "zh"].includes(language);
+
+/** Two lines of the closing words. */
+const closingLimit = (language: string) => (isWide(language) ? 30 : 60);
+
 /** Short on purpose, like the scene caption prompt: a long list of rules made
  * the captions worse. Limits belong in the code below, not here. */
 export function buildPrompt(opts: AllInOneRequest): string {
-  const wide = ["ko", "ja", "zh"].includes(opts.language);
+  const wide = isWide(opts.language);
   const language = languageLabel(opts.language);
   const goal = Math.min(opts.length, opts.seconds);
   return [
@@ -196,7 +223,7 @@ export function buildPrompt(opts: AllInOneRequest): string {
     "zooms: 화면을 살짝 확대해 강조할 순간의 시간. 꼭 강조해야 할 순간이 있을 때만 넣고, 없으면 비워둬.",
     ...(opts.captions
       ? [
-          "captions: 남긴 구간에 들어갈 나레이션에 해당하는 자막. 장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘.",
+          "captions: 남긴 구간에 들어갈 나레이션에 해당하는 자막. 장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘. 첫 자막은 보는 사람이 뒷이야기가 궁금해지는 말로 시작해줘.",
           `자막 하나는 띄어쓰기를 포함해 ${wide ? 22 : 48}자 이내로 짧게 쓰고, 긴 문장은 여러 자막으로 나눠줘. 말투는 영상 분위기에 맞게 하나로 정해줘.`,
           ...(opts.speech.length > 0 ? ["사람이 말하는 동안에는 자막을 넣지 마."] : []),
         ]
@@ -204,6 +231,11 @@ export function buildPrompt(opts: AllInOneRequest): string {
     ...(opts.soundWords
       ? [
           "soundWords: 화면에서 소리나 움직임이 느껴지는 순간에 튀어나오는 짧은 의성어·의태어. 정말 어울리는 순간에만 넣고, at은 그 순간의 시간, side는 화면에서 중요한 것을 가리지 않는 쪽(left 또는 right).",
+        ]
+      : []),
+    ...(opts.closing
+      ? [
+          `closing: 영상이 끝난 뒤 배경 화면에 띄울 마무리 말과 그 뒤에 깔 배경. text는 이 영상에서 있었던 일을 돌아보며 끝맺는 한 문장으로, 띄어쓰기를 포함해 ${closingLimit(opts.language)}자 이내. 어느 영상에나 붙일 수 있는 뻔한 인사말은 쓰지 마. background는 ${Object.entries(CLOSING_BACKGROUNDS).map(([id, look]) => `${id}(${look})`).join(", ")}`,
         ]
       : []),
     ...(opts.wish ? [`만든 사람의 요청: «${opts.wish}»`] : []),
@@ -246,6 +278,19 @@ function planSchema(opts: AllInOneRequest) {
         }
       : {}),
     zooms: { type: "ARRAY", items: text },
+    ...(opts.closing
+      ? {
+          closing: {
+            type: "OBJECT",
+            properties: {
+              text,
+              background: { type: "STRING", enum: Object.keys(CLOSING_BACKGROUNDS) },
+            },
+            required: ["text", "background"],
+            propertyOrdering: ["text", "background"],
+          },
+        }
+      : {}),
   };
   return {
     type: "OBJECT",
@@ -330,6 +375,27 @@ export function wholeFootage(shots: AllInOneShot[], clips: SentClip[]): AllInOne
       end: own[i + 1]?.start ?? c.end,
     }));
   });
+}
+
+/** A shot that is over at once becomes part of the one before it, or of the
+ * one after it, where nothing was cut out between them. */
+export function joinShort(shots: AllInOneShot[]): AllInOneShot[] {
+  const meet = (a: AllInOneShot | undefined, b: AllInOneShot | undefined) =>
+    a !== undefined && b !== undefined && a.clip === b.clip && Math.abs(a.end - b.start) < 0.05;
+  const joined: AllInOneShot[] = [];
+  for (const [i, own] of shots.entries()) {
+    const shot = { ...own };
+    const last = joined.at(-1);
+    // A short one is waiting for this one: it could not go to the one before.
+    if (last && meet(last, shot) && last.end - last.start < SHORT_SHOT_SECONDS) {
+      last.end = shot.end;
+    } else if (last && meet(last, shot) && shot.end - shot.start < SHORT_SHOT_SECONDS) {
+      last.end = shots[i].end;
+    } else {
+      joined.push(shot);
+    }
+  }
+  return joined;
 }
 
 /** Lite models add up badly: brings [shots] near [goal] seconds. Too long:
@@ -444,14 +510,32 @@ function readEffects(raw: unknown, seconds: number, effects: VideoEffectItem[]):
   return kept.slice(0, MAX_EFFECTS);
 }
 
-function readZooms(raw: unknown, seconds: number): MovementHit[] {
+function readZooms(raw: unknown, seconds: number, shots: AllInOneShot[]): MovementHit[] {
   if (!Array.isArray(raw)) return [];
-  const times = raw.map(clockSeconds).filter((at) => at < seconds).sort((a, b) => a - b);
+  const inTransition = (at: number) =>
+    shots.some((s, i) =>
+      // It leads out of the shot before, whose last moments are elsewhere in
+      // the video when something was cut out between them.
+      i > 0 && s.newScene &&
+      [s.start, shots[i - 1].end].some((cut) => Math.abs(cut - at) < ZOOM_OFF_TRANSITION_SECONDS),
+    );
+  const times = raw
+    .map(clockSeconds)
+    .filter((at) => at < seconds && !inTransition(at))
+    .sort((a, b) => a - b);
   const kept: number[] = [];
   for (const at of times) {
     if (at - (kept.at(-1) ?? -Infinity) >= ZOOM_GAP_SECONDS) kept.push(at);
   }
   return kept.slice(0, MAX_ZOOMS).map((at) => ({ kind: ZOOM, at, strength: ZOOM_STRENGTH }));
+}
+
+function readClosing(raw: unknown, language: string): Closing | null {
+  const { text, background } = (raw ?? {}) as Record<string, unknown>;
+  const words = cleanLine(text, closingLimit(language) * 1.5);
+  if (!words || typeof background !== "string") return null;
+  if (!Object.hasOwn(CLOSING_BACKGROUNDS, background)) return null;
+  return { text: words, background, transition: CLOSING_TRANSITION };
 }
 
 /** The model's answer as a plan, or null when it has nothing to show. */
@@ -465,10 +549,11 @@ export function readPlan(
   const own = transitionsOf(theme);
   const picked = readShots(json.shots, opts.clips, opts.speech, own);
   if (picked.length === 0) return null;
-  const shots =
+  const shots = joinShort(
     goal >= opts.seconds && !opts.wish
       ? wholeFootage(picked, opts.clips)
-      : fitLength(picked, goal, opts.clips, opts.speech);
+      : fitLength(picked, goal, opts.clips, opts.speech),
+  );
   return {
     theme: theme.id,
     title: cleanLine(json.title, titleLimit(opts.language)),
@@ -478,7 +563,8 @@ export function readPlan(
     captions: opts.captions ? readCaptions(json.captions, opts.seconds) : [],
     soundWords: opts.soundWords ? readSoundWords(json.soundWords, opts.seconds, opts.language) : [],
     effects: readEffects(json.effects, opts.seconds, opts.effects),
-    hits: readZooms(json.zooms, opts.seconds),
+    hits: readZooms(json.zooms, opts.seconds, shots),
+    closing: opts.closing ? readClosing(json.closing, opts.language) : null,
   };
 }
 
@@ -499,7 +585,7 @@ export async function planAllInOne(
   });
   const plan = readPlan(json, opts);
   console.log(
-    `[all-in-one] ${usage.model} ${opts.seconds.toFixed(1)}s goal=${opts.length}s clips=${opts.clips.length} speech=${opts.speech.length} lang=${opts.language} theme=${plan?.theme ?? "none"} shots=${plan?.shots.length ?? 0} total=${lengthOf(plan?.shots ?? []).toFixed(1)}s captions=${plan?.captions.length ?? 0} words=${plan?.soundWords.length ?? 0} effects=${plan?.effects.length ?? 0} zooms=${plan?.hits.length ?? 0} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+    `[all-in-one] ${usage.model} ${opts.seconds.toFixed(1)}s goal=${opts.length}s clips=${opts.clips.length} speech=${opts.speech.length} lang=${opts.language} theme=${plan?.theme ?? "none"} shots=${plan?.shots.length ?? 0} total=${lengthOf(plan?.shots ?? []).toFixed(1)}s captions=${plan?.captions.length ?? 0} words=${plan?.soundWords.length ?? 0} effects=${plan?.effects.length ?? 0} zooms=${plan?.hits.length ?? 0} closing=${plan?.closing?.background ?? "none"} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   if (!plan) throw new CaptionError("upstream_empty", 502);
   return { plan, usage };

@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import {
   type AllInOneRequest,
   buildPrompt,
+  CLOSING_BACKGROUNDS,
   fitLength,
+  joinShort,
   readMoments,
   readPlan,
   readShots,
@@ -13,6 +15,8 @@ import {
 } from "@/lib/all-in-one-ai";
 import { AUTO_CUT_THEME_SEED, type AutoCutThemeItem } from "@/lib/auto-cut-themes";
 import { VIDEO_EFFECTS } from "@/lib/video-effects";
+import { BACKGROUND_SEED_ITEMS } from "@/lib/backgrounds";
+import { PREMIUM_TRANSITION_IDS, TRANSITION_CATALOG } from "@/lib/transitions";
 import { issueRunToken, issueTextsToken, verifyRunToken } from "@/lib/narration";
 
 process.env.GEMINI_API_KEY = "test";
@@ -35,6 +39,7 @@ const request: AllInOneRequest = {
   length: 30,
   captions: true,
   soundWords: true,
+  closing: true,
   wish: "음식 위주로",
 };
 const total = (shots: { start: number; end: number }[]) =>
@@ -148,6 +153,55 @@ const total = (shots: { start: number; end: number }[]) =>
   assert.ok(plan.captions[0].end < 5);
   assert.deepEqual(plan.soundWords, [{ text: "철썩", at: 66, side: "left" }]);
   assert.equal(readPlan({ theme: "nope", shots: [] }, request), null);
+}
+// Shots over in a blink join their neighbour, unless something is between.
+{
+  const shot = (start: number, end: number, clip = 0, transition: string | null = null) =>
+    ({ clip, start, end, newScene: transition !== null, transition });
+  const spans = (shots: ReturnType<typeof joinShort>) =>
+    shots.map((s) => [s.clip, s.start, s.end, s.transition]);
+  assert.deepEqual(
+    spans(joinShort([shot(0, 6), shot(6, 27, 0, "slowpush"), shot(27, 28, 0, "flash")])),
+    [[0, 0, 6, null], [0, 6, 28, "slowpush"]],
+  );
+  assert.deepEqual(
+    spans(joinShort([shot(0, 1), shot(1, 2, 0, "flash"), shot(2, 9), shot(9, 12, 0, "flash")])),
+    [[0, 0, 2, null], [0, 2, 9, null], [0, 9, 12, "flash"]],
+  );
+  // Another file, or a part that was cut out.
+  assert.equal(joinShort([shot(0, 9), shot(12, 13), shot(60, 61, 1)]).length, 3);
+}
+// The closing: known backgrounds, on what the app can show for free.
+{
+  const answer = { theme: "travel", shots: [{ start: "00:00.0", end: "00:30.0", transition: "none" }] };
+  const read = (closing: unknown, opts = request) => readPlan({ ...answer, closing }, opts)!.closing;
+  const words = { text: "바람도 좋았던 하루 🌊", background: "bg_stars" };
+  assert.deepEqual(read(words), { text: "바람도 좋았던 하루", background: "bg_stars", transition: "dissolve" });
+  assert.equal(read({ ...words, background: "bg_checker" }), null);
+  assert.equal(read({ ...words, text: " " }), null);
+  assert.equal(read(undefined), null);
+  assert.equal(read(words, { ...request, closing: false }), null);
+  assert.ok(!buildPrompt({ ...request, closing: false }).includes("closing:"));
+  assert.ok(buildPrompt(request).includes("bg_stars(밤하늘의 별)"));
+  for (const id of Object.keys(CLOSING_BACKGROUNDS)) {
+    assert.ok(BACKGROUND_SEED_ITEMS.some((b) => b.id === id && !b.animated), id);
+  }
+  assert.ok(TRANSITION_CATALOG.items.some((t) => t.id === "dissolve") && !PREMIUM_TRANSITION_IDS.has("dissolve"));
+}
+// A zoom is not put into a transition.
+{
+  const plan = readPlan(
+    {
+      theme: "travel",
+      shots: [
+        { start: "00:00.0", end: "00:15.0", transition: "none" },
+        { start: "00:20.0", end: "00:35.0", transition: "slowpush" },
+      ],
+      zooms: ["00:14.5", "00:20.4", "00:08.0", "00:25.0"],
+    },
+    request,
+  )!;
+  assert.deepEqual(plan.hits.map((h) => h.at), [8, 25]);
 }
 // Effects and zooms: a few, apart, known ones only.
 {

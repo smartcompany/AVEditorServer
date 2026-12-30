@@ -58,13 +58,13 @@ async function freeEffects(): Promise<VideoEffectItem[]> {
  *
  * Headers: `x-app-key`, `x-pay` (`credits`, `free` or `pass`; no ads).
  * JSON body: `{ video, seconds, frameSeconds, language, clips, themes,
- * length, speech, captions, soundWords, wish }` — `video` is the small silent
+ * length, speech, captions, soundWords, closing, wish }` — `video` is the small silent
  * mp4 (≤ 3 min) as base64, `clips` as on /auto-cut (`v12.4,p4`), `themes` the
  * ids the app has, `length` 30, 60 or 180 seconds, `speech` what
  * /transcribe heard (`x-pay: run`), in seconds of that video.
  * Returns `{ theme, title, titlePack, soundPack, font, shots, captions,
- * soundWords, effects, hits, narrationToken }`, times in seconds of the video.
- * `narrationToken` lets /narration speak the captions without another
+ * soundWords, effects, hits, closing, narrationToken }`, times in seconds of the video.
+ * `narrationToken` lets /narration speak the captions and the closing without another
  * payment. Credits are refunded when it fails.
  */
 export async function POST(request: Request) {
@@ -124,6 +124,7 @@ export async function POST(request: Request) {
       speech: readSpeech(body.speech, seconds),
       captions: body.captions === true,
       soundWords: body.soundWords === true,
+      closing: body.closing === true,
       wish: readSceneFocus(typeof body.wish === "string" ? body.wish : null),
     });
     await noteFreeRun(request, "free_all_in_one", true);
@@ -138,7 +139,10 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ...plan,
-        narrationToken: issueTextsToken(plan.captions.map((c) => c.text)),
+        narrationToken: issueTextsToken([
+          ...plan.captions.map((c) => c.text),
+          ...(plan.closing ? [plan.closing.text] : []),
+        ]),
         ...(charge ? { balance: charge.balance, charged: charge.cost } : {}),
       },
       { headers: { "Cache-Control": "no-store" } },
