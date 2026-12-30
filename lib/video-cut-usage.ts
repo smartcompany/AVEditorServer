@@ -1,7 +1,7 @@
 import type { EventRow } from "@/lib/retention";
 
 /**
- * Home "영상 자르기": who opened it, saved something and came back. The
+ * Home "미디어 자르기": who opened it, saved something and came back. The
  * editor funnel shows these people as gone after picking a video, so they
  * are counted here on their own. Every device in range counts, not only new
  * installs: people who already had the app use it too.

@@ -1,17 +1,26 @@
 /** A/B test counting with made-up rows (no network): npm run test:experiments */
 import assert from "node:assert/strict";
 import {
-  EXPERIMENTS,
   appExperiments,
   applyAction,
   buildResult,
   judge,
   type Counts,
+  type Experiment,
   type ExperimentState,
 } from "../lib/experiments";
 import type { EventRow } from "../lib/retention";
 
-const [newVideo] = EXPERIMENTS;
+const newVideo: Experiment = {
+  id: "new_video_intro",
+  title: "",
+  question: "",
+  a: { key: "album", label: "" },
+  b: { key: "empty", label: "" },
+  initial: "album",
+  picked: (r) => r.event === "media_pick_done" && r.props?.source === "gallery",
+  saved: (r) => r.event === "export_completed" && typeof r.props?.auto_cut !== "string",
+};
 const row = (id: string, event: string, at: string, props = {}): EventRow => ({
   install_id: id,
   platform: "ios",
@@ -56,10 +65,6 @@ assert.deepEqual(all.b, { exposed: 3, picked: 0, saved: 1, returnable: 2, return
 assert.deepEqual(fresh.a.exposed, 0);
 assert.deepEqual(fresh.b, { exposed: 1, picked: 0, saved: 0, returnable: 1, returned: 1 });
 
-assert.ok(newVideo.picked(row("x", "media_pick_done", "2027-01-01T00:00:00", { source: "gallery", from: "editor" })));
-assert.ok(newVideo.saved(row("x", "export_completed", "2027-01-01T00:00:00")));
-assert.ok(!newVideo.saved(row("x", "export_completed", "2027-01-01T00:00:00", { auto_cut: "diary" })));
-
 const counts = (exposed: number, picked: number, saved = 0): Counts => ({
   exposed,
   picked,
@@ -99,11 +104,11 @@ assert.ok(falseWins / 2000 < 0.05, `false winners: ${falseWins / 20}%`);
 let state: ExperimentState = { fixed: "empty", run: null };
 const at = (day: number) => new Date(Date.UTC(2027, 0, day));
 const act = (action: object, day: number) =>
-  (state = applyAction(state, { id: newVideo.id, ...action } as never, at(day)));
+  (state = applyAction(state, { id: newVideo.id, ...action } as never, at(day), [newVideo]));
 assert.throws(() => act({ action: "start", share: 0 }, 1));
 act({ action: "start", share: 30 }, 1);
 assert.throws(() => act({ action: "start", share: 50 }, 2));
-const sent = () => appExperiments({ [newVideo.id]: state });
+const sent = () => appExperiments({ [newVideo.id]: state }, [newVideo]);
 assert.deepEqual(sent(), [
   { id: "new_video_intro", run: 1, a: "album", b: "empty", share: 30 },
 ]);

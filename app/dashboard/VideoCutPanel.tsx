@@ -11,13 +11,13 @@ const GROUPS = [
 
 const right = { textAlign: "right" } as const;
 
-/** Home "영상 자르기" (사용자 흐름 tab). */
+/** Home "미디어 자르기" (사용자 흐름 tab). */
 export default function VideoCutPanel({ usage }: { usage: VideoCutUsage }) {
   const { steps, kinds } = usage;
   const { opened, saved } = steps.all;
   return (
     <div style={ui.panel}>
-      <h3 style={{ ...ui.h3, marginTop: 0 }}>영상 자르기 (기기 수 · 버튼 누름 대비)</h3>
+      <h3 style={{ ...ui.h3, marginTop: 0 }}>미디어 자르기 (기기 수 · 버튼 누름 대비)</h3>
       <p style={ui.muted}>
         기존 사용자도 포함합니다. 위의 단계별 도달은 편집기 기준이라, 여기서 저장까지 마친 사람도 영상 선택에서
         멈춘 것으로 보입니다.

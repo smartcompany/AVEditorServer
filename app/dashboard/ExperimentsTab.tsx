@@ -74,6 +74,7 @@ export default function ExperimentsTab() {
         </button>
       </div>
       {error && <p style={ui.status}>{error}</p>}
+      {items?.length === 0 && <p style={ui.muted}>지금 진행 중인 테스트가 없어요.</p>}
       {items?.map((item) => (
         <ExperimentCard key={item.id} item={item} busy={busy} onAction={act} />
       ))}

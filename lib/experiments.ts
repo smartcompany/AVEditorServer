@@ -18,7 +18,7 @@ const OBJECT_KEY = "experiments/state.json";
 
 type Variant = { key: string; label: string };
 
-type Experiment = {
+export type Experiment = {
   id: string;
   title: string;
   question: string;
@@ -30,19 +30,8 @@ type Experiment = {
   saved: (row: EventRow) => boolean;
 };
 
-export const EXPERIMENTS: readonly Experiment[] = [
-  {
-    id: "new_video_intro",
-    title: "새 영상",
-    question: "버튼을 누르면 무엇이 먼저 나올까?",
-    a: { key: "album", label: "앨범 바로 열기" },
-    b: { key: "empty", label: "빈 프로젝트 먼저 열기" },
-    initial: "album",
-    // Also logged when the first video is added in the empty project.
-    picked: (row) => row.event === "media_pick_done" && row.props?.source === "gallery",
-    saved: (row) => row.event === "export_completed" && typeof row.props?.auto_cut !== "string",
-  },
-];
+/** The tests going on. None now. */
+export const EXPERIMENTS: readonly Experiment[] = [];
 
 const EVENTS = [
   "ab_exposure",
@@ -78,8 +67,8 @@ export async function getStates(): Promise<States> {
 }
 
 /** What the app gets. [share]: percent of people who see [b]. */
-export function appExperiments(states: States) {
-  return EXPERIMENTS.map((e) => {
+export function appExperiments(states: States, experiments = EXPERIMENTS) {
+  return experiments.map((e) => {
     const { fixed, run } = states[e.id];
     return fixed === null && run
       ? { id: e.id, run: run.number, a: e.a.key, b: e.b.key, share: run.share }
@@ -92,8 +81,13 @@ export type ExperimentAction =
   | { id: string; action: "fix"; variant: string };
 
 /** The state after [action]; throws with a message for the dashboard. */
-export function applyAction(state: ExperimentState, action: ExperimentAction, now: Date): ExperimentState {
-  const experiment = EXPERIMENTS.find((e) => e.id === action.id);
+export function applyAction(
+  state: ExperimentState,
+  action: ExperimentAction,
+  now: Date,
+  experiments = EXPERIMENTS,
+): ExperimentState {
+  const experiment = experiments.find((e) => e.id === action.id);
   if (!experiment) throw new Error("없는 테스트예요. 새로고침해 주세요.");
   if (action.action === "start") {
     if (state.fixed === null) throw new Error("이미 진행 중이에요. 새로고침해 주세요.");
