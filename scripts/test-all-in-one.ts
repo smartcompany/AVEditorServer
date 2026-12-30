@@ -12,6 +12,7 @@ import {
   transitionsOf,
 } from "@/lib/all-in-one-ai";
 import { AUTO_CUT_THEME_SEED, type AutoCutThemeItem } from "@/lib/auto-cut-themes";
+import { VIDEO_EFFECTS } from "@/lib/video-effects";
 import { issueRunToken, issueTextsToken, verifyRunToken } from "@/lib/narration";
 
 process.env.GEMINI_API_KEY = "test";
@@ -30,6 +31,7 @@ const request: AllInOneRequest = {
   clips,
   speech,
   themes: [theme],
+  effects: VIDEO_EFFECTS.filter((e) => e.id !== "snow"),
   length: 30,
   captions: true,
   soundWords: true,
@@ -89,6 +91,41 @@ const total = (shots: { start: number; end: number }[]) =>
   for (const [i, s] of grown.entries()) assert.ok(s.end <= (grown[i + 1]?.start ?? 120));
   assert.ok(!grown.some((s) => s.end > 10 && s.end < 14));
 }
+// Footage no longer than wanted stays whole, whatever the model left out.
+{
+  const short = {
+    ...request,
+    seconds: 32,
+    length: 180 as const,
+    wish: "",
+    clips: [
+      { photo: false, start: 0, end: 28 },
+      { photo: true, start: 28, end: 32 },
+    ],
+  };
+  const answer = {
+    theme: "travel",
+    title: "a",
+    shots: [
+      { start: "00:03.0", end: "00:07.0", transition: "none" },
+      { start: "00:09.0", end: "00:12.5", transition: "slowpush" },
+      { start: "00:20.0", end: "00:26.0", transition: "none" },
+    ],
+  };
+  const { shots } = readPlan(answer, short)!;
+  assert.deepEqual(
+    shots.map((s) => [s.clip, s.start, s.end, s.newScene, s.transition]),
+    [
+      [0, 0, 9, false, null],
+      [0, 9, 20, true, "slowpush"],
+      [0, 20, 28, false, null],
+      [1, 28, 32, true, null],
+    ],
+  );
+  // They may have asked for something to go.
+  assert.ok(total(readPlan(answer, { ...short, wish: "앞부분은 빼줘" })!.shots) < 32);
+  assert.ok(buildPrompt(short).includes("빠짐없이"));
+}
 // A whole answer.
 {
   const plan = readPlan(
@@ -112,10 +149,41 @@ const total = (shots: { start: number; end: number }[]) =>
   assert.deepEqual(plan.soundWords, [{ text: "철썩", at: 66, side: "left" }]);
   assert.equal(readPlan({ theme: "nope", shots: [] }, request), null);
 }
+// Effects and zooms: a few, apart, known ones only.
+{
+  const answer = {
+    theme: "travel",
+    shots: [{ start: "00:00.0", end: "00:30.0", transition: "none" }],
+    effects: [
+      { effect: "bokeh", start: "00:20.0", end: "00:23.0" },
+      { effect: "light_leak", start: "00:01.0", end: "01:50.0" },
+      { effect: "hearts", start: "00:05.0", end: "00:09.0" },
+      { effect: "snow", start: "00:10.0", end: "00:13.0" },
+      { effect: "bubbles", start: "00:15.0", end: "00:15.5" },
+      { effect: "petals", start: "x", end: "00:19.0" },
+      { effect: "confetti", start: "00:30.0", end: "00:33.0" },
+      { effect: "hearts", start: "00:40.0", end: "00:43.0" },
+    ],
+    zooms: ["00:09.0", "00:03.0", "00:04.0", "x", "09:00.0"],
+  };
+  const plan = readPlan(answer, request)!;
+  assert.deepEqual(plan.effects, [
+    { effect: "light_leak", start: 1, end: 7 },
+    { effect: "bokeh", start: 20, end: 23 },
+    { effect: "confetti", start: 30, end: 33 },
+  ]);
+  assert.deepEqual(plan.hits, [
+    { kind: "zoom", at: 3, strength: 0.6 },
+    { kind: "zoom", at: 9, strength: 0.6 },
+  ]);
+  const none = readPlan({ ...answer, effects: undefined, zooms: null }, request)!;
+  assert.deepEqual([none.effects, none.hits], [[], []]);
+  assert.ok(!buildPrompt({ ...request, effects: [] }).includes("effects:"));
+}
 // Only what was asked for is in the prompt.
 {
   const prompt = buildPrompt(request);
-  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "slowpush", "00:00.0-01:00.0", "30초"]) {
+  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "slowpush(천천히 밀기)", "bokeh(빛망울)", "zooms:", "00:00.0-01:00.0", "30초"]) {
     assert.ok(prompt.includes(part), part);
   }
   const plain = buildPrompt({ ...request, captions: false, soundWords: false, speech: [], wish: "", length: 180 });

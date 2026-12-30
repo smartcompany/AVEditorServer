@@ -7,6 +7,7 @@
  */
 import { cleanLine, type SentClip, textLookOf, titleLimit } from "@/lib/auto-cut-ai";
 import type { AutoCutThemeItem } from "@/lib/auto-cut-themes";
+import { BEAT_HIT_STRENGTHS, type BeatHitKind } from "@/lib/beat-hits";
 import type { CaptionCue } from "@/lib/captions";
 import { type CaptionUsage, CaptionError, generateJson } from "@/lib/gemini";
 import { NARRATION_MAX_TEXTS, NARRATION_MAX_TEXT_CHARS } from "@/lib/narration";
@@ -20,6 +21,7 @@ import {
   timeCues,
 } from "@/lib/scene-captions";
 import { PREMIUM_TRANSITION_IDS, TRANSITION_CATALOG } from "@/lib/transitions";
+import type { VideoEffectItem } from "@/lib/video-effects";
 
 export const ALL_IN_ONE_FEATURE_ID = "all_in_one";
 /** Server-written event with the cost of each call. */
@@ -35,13 +37,22 @@ const MIN_SHOT_SECONDS = 1;
 const SHORT_SHOT_SECONDS = 2;
 /** How far the finished video may be from the wanted length. */
 const LENGTH_SLACK = 0.15;
-/** Less than this share of what was wanted gets filled up. */
-const MIN_FILL = 0.7;
 /** In place of a transition: the same scene goes on. */
 const NO_TRANSITION = "none";
 /** Safety limits only, for a runaway answer. */
 const MAX_SOUND_WORDS = 20;
 const MAX_SPEECH_LINES = 200;
+/** Moving effects all over a video tire the eye. */
+const MAX_EFFECTS = 3;
+/** The app shows nothing shorter; the longest is still an accent. */
+const MIN_EFFECT_SECONDS = 1;
+const MAX_EFFECT_SECONDS = 6;
+const MAX_ZOOMS = 20;
+/** Closer together the picture would throb. */
+const ZOOM_GAP_SECONDS = 2;
+/** The movement (lib/beat-hits.ts) that stresses a moment, at its weakest. */
+const ZOOM: BeatHitKind = "zoom";
+const ZOOM_STRENGTH = Math.min(...BEAT_HIT_STRENGTHS.map((s) => s.strength));
 
 export type AllInOneRequest = {
   seconds: number;
@@ -52,6 +63,9 @@ export type AllInOneRequest = {
   speech: CaptionCue[];
   /** The themes the app has, at least one. */
   themes: AutoCutThemeItem[];
+  /** Moving effects to choose from: free ones only, or saving would ask for an
+   * ad. */
+  effects: VideoEffectItem[];
   length: AllInOneLength;
   captions: boolean;
   soundWords: boolean;
@@ -73,6 +87,12 @@ export type AllInOneShot = {
 
 export type SoundWord = { text: string; at: number; side: "left" | "right" };
 
+/** A moving effect (lib/video-effects.ts) over a stretch of the video. */
+export type EffectSpan = { effect: string; start: number; end: number };
+
+/** A movement of the whole picture. */
+export type MovementHit = { kind: BeatHitKind; at: number; strength: number };
+
 export type AllInOnePlan = {
   theme: string;
   title: string;
@@ -84,6 +104,8 @@ export type AllInOnePlan = {
   /** In seconds of the sent video, like the shots. */
   captions: CaptionCue[];
   soundWords: SoundWord[];
+  effects: EffectSpan[];
+  hits: MovementHit[];
 };
 
 /** Free text effect for the sound words (id in the text pack catalog). */
@@ -128,6 +150,15 @@ export function transitionsOf(theme: AutoCutThemeItem): string[] {
   );
 }
 
+/** Every transition any of [themes] has. */
+const transitionsOfAll = (themes: AutoCutThemeItem[]) => [
+  ...new Set(themes.flatMap((t) => transitionsOf(t))),
+];
+
+/** What a transition does, in the words the app shows for it. */
+const transitionName = (id: string) =>
+  TRANSITION_CATALOG.items.find((t) => t.id === id)?.titles.ko ?? id;
+
 /** Short on purpose, like the scene caption prompt: a long list of rules made
  * the captions worse. Limits belong in the code below, not here. */
 export function buildPrompt(opts: AllInOneRequest): string {
@@ -149,11 +180,20 @@ export function buildPrompt(opts: AllInOneRequest): string {
     "story: 무슨 영상인지 한 문장으로 먼저 정리해줘.",
     `theme: 영상 분위기에 가장 어울리는 것 하나의 id. ${opts.themes.map((t) => `${t.id}(${t.titles.ko}, ${t.musicGenre} 음악, 전환: ${transitionsOf(t).join("·") || NO_TRANSITION})`).join(", ")}`,
     `title: 이 영상을 올릴 때 붙일 제목. 띄어쓰기를 포함해 ${titleLimit(opts.language)}자 이내.`,
-    goal < opts.seconds * 0.95
+    goal < opts.seconds
       ? `shots: 완성된 영상에 남길 구간을 시간 순서대로. 남긴 구간을 모두 더해 ${spokenLength(goal)} 정도가 되게, 볼 만한 순간을 처음부터 끝까지 고르게 골라줘.`
-      : "shots: 완성된 영상에 남길 구간을 시간 순서대로. 흔들리거나 어둡거나 지루하게 반복되는 부분만 빼고 거의 다 남겨줘.",
+      : opts.wish
+        ? "shots: 완성된 영상에 남길 구간을 시간 순서대로. 요청에서 빼 달라고 한 부분이 아니면 처음부터 끝까지 전부 남겨줘."
+        : "shots: 영상 전체를 처음부터 끝까지 빠짐없이, 장소나 상황이 바뀌는 곳에서 나눈 구간을 시간 순서대로.",
     "말하는 도중에는 자르지 마.",
     "transition: 장소나 상황이 바뀌는 구간은 고른 theme의 전환 중 그 장면으로 넘어갈 때 가장 어울리는 것, 그대로 이어지는 구간은 none.",
+    `전환 설명: ${transitionsOfAll(opts.themes).map((id) => `${id}(${transitionName(id)})`).join(", ")}`,
+    ...(opts.effects.length > 0
+      ? [
+          `effects: 화면 위에 몇 초 동안 까는 움직이는 효과. 없어도 되는 영상이면 비워두고, 꼭 필요한 순간이 있을 때만 넣어줘. ${opts.effects.map((e) => `${e.id}(${e.titles.ko})`).join(", ")}`,
+        ]
+      : []),
+    "zooms: 화면을 살짝 확대해 강조할 순간의 시간. 꼭 강조해야 할 순간이 있을 때만 넣고, 없으면 비워둬.",
     ...(opts.captions
       ? [
           "captions: 남긴 구간에 들어갈 나레이션에 해당하는 자막. 장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘.",
@@ -184,10 +224,7 @@ function planSchema(opts: AllInOneRequest) {
       propertyOrdering: Object.keys(properties),
     },
   });
-  const transitions = [
-    NO_TRANSITION,
-    ...new Set(opts.themes.flatMap((t) => transitionsOf(t))),
-  ];
+  const transitions = [NO_TRANSITION, ...transitionsOfAll(opts.themes)];
   const properties: Record<string, object> = {
     // What it is about is settled before anything is chosen.
     story: text,
@@ -199,6 +236,16 @@ function planSchema(opts: AllInOneRequest) {
     ...(opts.soundWords
       ? { soundWords: list({ text, at: text, side: { type: "STRING", enum: ["left", "right"] } }) }
       : {}),
+    ...(opts.effects.length > 0
+      ? {
+          effects: list({
+            effect: { type: "STRING", enum: opts.effects.map((e) => e.id) },
+            start: text,
+            end: text,
+          }),
+        }
+      : {}),
+    zooms: { type: "ARRAY", items: text },
   };
   return {
     type: "OBJECT",
@@ -218,6 +265,14 @@ function offSpeech(time: number, edge: "start" | "end", speech: CaptionCue[]): n
   const kept = edge === "end" ? time - cut.start : cut.end - time;
   const keep = kept >= (cut.end - cut.start) / 2;
   return keep === (edge === "end") ? cut.end : cut.start;
+}
+
+/** Where a shot that grows from [from] to [to] ends up: a sentence it gets
+ * into comes in whole. */
+function wholeSentences(from: number, to: number, speech: CaptionCue[]): number {
+  const cut = speech.find((c) => c.start < to && to < c.end);
+  if (!cut) return to;
+  return to > from ? cut.end : cut.start;
 }
 
 /** The usable shots of the model's answer: inside one clip each, in the
@@ -261,6 +316,22 @@ export function readShots(
   return shots;
 }
 
+/** All of the footage, cut where [shots] begin: what is no longer than wanted
+ * is there to be shown. */
+export function wholeFootage(shots: AllInOneShot[], clips: SentClip[]): AllInOneShot[] {
+  return clips.flatMap((c, clip) => {
+    const own = shots.filter((s) => s.clip === clip);
+    if (own.length === 0) {
+      return [{ clip, start: c.start, end: c.end, newScene: clip > 0, transition: null }];
+    }
+    return own.map((s, i) => ({
+      ...s,
+      start: i === 0 ? c.start : s.start,
+      end: own[i + 1]?.start ?? c.end,
+    }));
+  });
+}
+
 /** Lite models add up badly: brings [shots] near [goal] seconds. Too long:
  * shots without speech get shorter, then some are left out all over the
  * video. Too short: shots grow into what was left out next to them. */
@@ -301,17 +372,29 @@ export function fitLength(
     if (lengthOf(fitted) > longest) fitted[0].end = fitted[0].start + longest;
     return fitted;
   }
-  let missing = goal * MIN_FILL - lengthOf(fitted);
-  for (let i = 0; missing > 0 && i < fitted.length; i++) {
-    const shot = fitted[i];
-    const next = fitted[i + 1];
-    const limit = Math.min(clips[shot.clip].end, next?.start ?? Infinity);
-    const grow = Math.min(missing / (fitted.length - i), limit - shot.end);
-    if (grow <= 0) continue;
-    const before = shot.end;
-    shot.end = Math.min(limit, offSpeech(shot.end + grow, "end", speech));
-    if (shot.end < before) shot.end = before;
-    missing -= shot.end - before;
+  const enough = goal * (1 - LENGTH_SLACK);
+  // First on into what follows, then back into what came before.
+  for (const edge of ["end", "start"] as const) {
+    let missing = enough - lengthOf(fitted);
+    // What one shot has no room for, the others take in the next round.
+    while (missing > 0.1) {
+      const before = missing;
+      for (const [i, shot] of fitted.entries()) {
+        const share = missing / (fitted.length - i);
+        const clip = clips[shot.clip];
+        const old = shot[edge];
+        if (edge === "end") {
+          const limit = Math.min(clip.end, fitted[i + 1]?.start ?? Infinity);
+          shot.end = Math.max(old, Math.min(limit, wholeSentences(old, Math.min(limit, old + share), speech)));
+        } else {
+          const limit = Math.max(clip.start, fitted[i - 1]?.end ?? 0);
+          shot.start = Math.min(old, Math.max(limit, wholeSentences(old, Math.max(limit, old - share), speech)));
+        }
+        missing -= Math.abs(shot[edge] - old);
+        if (missing <= 0) break;
+      }
+      if (before - missing < 0.01) break;
+    }
   }
   return fitted;
 }
@@ -343,6 +426,34 @@ function readSoundWords(raw: unknown, seconds: number, language: string): SoundW
     .slice(0, MAX_SOUND_WORDS);
 }
 
+/** Effects one after another, each an accent and not a layer over it all. */
+function readEffects(raw: unknown, seconds: number, effects: VideoEffectItem[]): EffectSpan[] {
+  if (!Array.isArray(raw)) return [];
+  const spans = (raw as Record<string, unknown>[])
+    .flatMap((e): EffectSpan[] => {
+      const effect = effects.find((known) => known.id === e?.effect)?.id;
+      const start = clockSeconds(e?.start);
+      const end = Math.min(clockSeconds(e?.end), start + MAX_EFFECT_SECONDS, seconds);
+      return effect && end - start >= MIN_EFFECT_SECONDS ? [{ effect, start, end }] : [];
+    })
+    .sort((a, b) => a.start - b.start);
+  const kept: EffectSpan[] = [];
+  for (const span of spans) {
+    if (span.start >= (kept.at(-1)?.end ?? 0)) kept.push(span);
+  }
+  return kept.slice(0, MAX_EFFECTS);
+}
+
+function readZooms(raw: unknown, seconds: number): MovementHit[] {
+  if (!Array.isArray(raw)) return [];
+  const times = raw.map(clockSeconds).filter((at) => at < seconds).sort((a, b) => a - b);
+  const kept: number[] = [];
+  for (const at of times) {
+    if (at - (kept.at(-1) ?? -Infinity) >= ZOOM_GAP_SECONDS) kept.push(at);
+  }
+  return kept.slice(0, MAX_ZOOMS).map((at) => ({ kind: ZOOM, at, strength: ZOOM_STRENGTH }));
+}
+
 /** The model's answer as a plan, or null when it has nothing to show. */
 export function readPlan(
   json: Record<string, unknown>,
@@ -352,8 +463,12 @@ export function readPlan(
   if (!theme) return null;
   const goal = Math.min(opts.length, opts.seconds);
   const own = transitionsOf(theme);
-  const shots = fitLength(readShots(json.shots, opts.clips, opts.speech, own), goal, opts.clips, opts.speech);
-  if (shots.length === 0) return null;
+  const picked = readShots(json.shots, opts.clips, opts.speech, own);
+  if (picked.length === 0) return null;
+  const shots =
+    goal >= opts.seconds && !opts.wish
+      ? wholeFootage(picked, opts.clips)
+      : fitLength(picked, goal, opts.clips, opts.speech);
   return {
     theme: theme.id,
     title: cleanLine(json.title, titleLimit(opts.language)),
@@ -362,6 +477,8 @@ export function readPlan(
     shots,
     captions: opts.captions ? readCaptions(json.captions, opts.seconds) : [],
     soundWords: opts.soundWords ? readSoundWords(json.soundWords, opts.seconds, opts.language) : [],
+    effects: readEffects(json.effects, opts.seconds, opts.effects),
+    hits: readZooms(json.zooms, opts.seconds),
   };
 }
 
@@ -382,7 +499,7 @@ export async function planAllInOne(
   });
   const plan = readPlan(json, opts);
   console.log(
-    `[all-in-one] ${usage.model} ${opts.seconds.toFixed(1)}s goal=${opts.length}s clips=${opts.clips.length} speech=${opts.speech.length} lang=${opts.language} theme=${plan?.theme ?? "none"} shots=${plan?.shots.length ?? 0} total=${lengthOf(plan?.shots ?? []).toFixed(1)}s captions=${plan?.captions.length ?? 0} words=${plan?.soundWords.length ?? 0} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+    `[all-in-one] ${usage.model} ${opts.seconds.toFixed(1)}s goal=${opts.length}s clips=${opts.clips.length} speech=${opts.speech.length} lang=${opts.language} theme=${plan?.theme ?? "none"} shots=${plan?.shots.length ?? 0} total=${lengthOf(plan?.shots ?? []).toFixed(1)}s captions=${plan?.captions.length ?? 0} words=${plan?.soundWords.length ?? 0} effects=${plan?.effects.length ?? 0} zooms=${plan?.hits.length ?? 0} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   if (!plan) throw new CaptionError("upstream_empty", 502);
   return { plan, usage };

@@ -18,6 +18,7 @@ import {
   refundCharge,
   refuseUsedFreeRun,
 } from "@/lib/captions-request";
+import { getEffectTiers } from "@/lib/effect-tier-store";
 import { CaptionError } from "@/lib/gemini";
 import { issueTextsToken } from "@/lib/narration";
 import {
@@ -26,6 +27,7 @@ import {
   isSceneLanguage,
   readSceneFocus,
 } from "@/lib/scene-captions";
+import { VIDEO_EFFECTS, type VideoEffectItem } from "@/lib/video-effects";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +40,18 @@ const PAYMENTS = new Set(["credits", "free", "pass"]);
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
+/** The free ones. None when the plans cannot be read: a paid one must not go
+ * out as free, and the video is worth having without. */
+async function freeEffects(): Promise<VideoEffectItem[]> {
+  try {
+    const { tiers } = await getEffectTiers();
+    return VIDEO_EFFECTS.filter((effect) => !tiers[effect.id]);
+  } catch (e) {
+    console.error("[all-in-one] effect plans read failed:", e);
+    return [];
+  }
+}
+
 /**
  * POST /api/captions/all-in-one — everything a finished video needs, from the
  * picked files alone.
@@ -49,7 +63,7 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
  * ids the app has, `length` 30, 60 or 180 seconds, `speech` what
  * /transcribe heard (`x-pay: run`), in seconds of that video.
  * Returns `{ theme, title, titlePack, soundPack, font, shots, captions,
- * soundWords, narrationToken }`, times in seconds of the video.
+ * soundWords, effects, hits, narrationToken }`, times in seconds of the video.
  * `narrationToken` lets /narration speak the captions without another
  * payment. Credits are refunded when it fails.
  */
@@ -105,6 +119,7 @@ export async function POST(request: Request) {
       language,
       clips,
       themes,
+      effects: await freeEffects(),
       length,
       speech: readSpeech(body.speech, seconds),
       captions: body.captions === true,
