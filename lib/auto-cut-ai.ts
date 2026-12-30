@@ -76,9 +76,9 @@ export type AutoCutPlan = {
 
 /** How the words look: a free text effect for the title (id in the text pack
  * catalog) and the app's font for all of them. */
-type TextLook = { titlePack: string; font: string };
+export type TextLook = { titlePack: string; font: string | null };
 
-const TEXT_LOOKS: Record<string, TextLook> = {
+const TEXT_LOOKS: Record<string, { titlePack: string; font: string }> = {
   travel: { titlePack: "effect_soft_shadow", font: "jua" },
   daily: { titlePack: "effect_soft_shadow", font: "nanumPenScript" },
   upbeat: { titlePack: "effect_mono_white", font: "jua" },
@@ -93,12 +93,21 @@ const TEXT_LOOKS: Record<string, TextLook> = {
   kids: { titlePack: "effect_bubblegum", font: "jua" },
 };
 /** For themes added on the dashboard. */
-const PLAIN_LOOK: TextLook = { titlePack: "effect_soft_shadow", font: "jua" };
+const PLAIN_LOOK = { titlePack: "effect_soft_shadow", font: "jua" };
 /** The fonts have Hangul and Latin letters only. */
 const FONT_LANGUAGES = ["ko", "en"];
 
+/** [font] is null where the app's own font is needed for its letters. */
+export function textLookOf(themeId: string, language: string): TextLook {
+  const look = TEXT_LOOKS[themeId] ?? PLAIN_LOOK;
+  return {
+    titlePack: look.titlePack,
+    font: FONT_LANGUAGES.includes(language) ? look.font : null,
+  };
+}
+
 const CJK = ["ko", "ja", "zh"];
-const titleLimit = (language: string) => (CJK.includes(language) ? 14 : 28);
+export const titleLimit = (language: string) => (CJK.includes(language) ? 14 : 28);
 const textLimit = (language: string) => (CJK.includes(language) ? 16 : 34);
 
 function targetSeconds(seconds: number): number {
@@ -185,7 +194,7 @@ const PLAN_SCHEMA = {
 };
 
 /** One plain line, or "" when it is missing or far too long to show. */
-function cleanLine(raw: unknown, limit: number): string {
+export function cleanLine(raw: unknown, limit: number): string {
   if (typeof raw !== "string") return "";
   const line = raw
     .replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, "")
@@ -268,14 +277,12 @@ export async function planAutoCut(
   if (!theme || total < Math.min(5, opts.seconds / 2)) {
     throw new CaptionError("upstream_empty", 502);
   }
-  const look = TEXT_LOOKS[theme.id] ?? PLAIN_LOOK;
   return {
     plan: {
       theme: theme.id,
       title: cleanLine(json.title, titleLimit(opts.language)),
       titleAt: TITLE_PLACES.find((place) => place === json.titleAt) ?? "center",
-      titlePack: look.titlePack,
-      font: FONT_LANGUAGES.includes(opts.language) ? look.font : null,
+      ...textLookOf(theme.id, opts.language),
       shots,
     },
     usage,

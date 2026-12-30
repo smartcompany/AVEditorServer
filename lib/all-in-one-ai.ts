@@ -1,0 +1,413 @@
+/**
+ * AI all-in-one: the app posts one tiny silent video with all the picked
+ * clips and photos back to back (1 frame every 2 s, ≤ 512 px, ≤ 3 min) and
+ * what is said in them. Gemini decides what stays, where scenes change, the
+ * title, the captions, the sound words and the theme; the app builds the
+ * finished video from that. Nothing is stored.
+ */
+import { cleanLine, type SentClip, textLookOf, titleLimit } from "@/lib/auto-cut-ai";
+import type { AutoCutThemeItem } from "@/lib/auto-cut-themes";
+import type { CaptionCue } from "@/lib/captions";
+import { type CaptionUsage, CaptionError, generateJson } from "@/lib/gemini";
+import { NARRATION_MAX_TEXTS, NARRATION_MAX_TEXT_CHARS } from "@/lib/narration";
+import {
+  clockSeconds,
+  dropRepeats,
+  languageLabel,
+  SCENE_MODEL,
+  type SceneFrameSeconds,
+  spokenLength,
+  timeCues,
+} from "@/lib/scene-captions";
+
+export const ALL_IN_ONE_FEATURE_ID = "all_in_one";
+/** Server-written event with the cost of each call. */
+export const ALL_IN_ONE_API_EVENT = "all_in_one_api";
+
+/** Lengths offered for the finished video, in seconds. */
+export const ALL_IN_ONE_LENGTHS = [30, 60, 180] as const;
+export type AllInOneLength = (typeof ALL_IN_ONE_LENGTHS)[number];
+
+/** The app cuts nothing shorter. */
+const MIN_SHOT_SECONDS = 1;
+/** Shots are made no shorter than this to reach the wanted length. */
+const SHORT_SHOT_SECONDS = 2;
+/** How far the finished video may be from the wanted length. */
+const LENGTH_SLACK = 0.15;
+/** Less than this share of what was wanted gets filled up. */
+const MIN_FILL = 0.7;
+/** Safety limits only, for a runaway answer. */
+const MAX_SOUND_WORDS = 20;
+const MAX_SPEECH_LINES = 200;
+
+export type AllInOneRequest = {
+  seconds: number;
+  frameSeconds: SceneFrameSeconds;
+  language: string;
+  clips: SentClip[];
+  /** What is said, in seconds of the sent video. */
+  speech: CaptionCue[];
+  /** The themes the app has, at least one. */
+  themes: AutoCutThemeItem[];
+  length: AllInOneLength;
+  captions: boolean;
+  soundWords: boolean;
+  /** What the person asked for, or "". */
+  wish: string;
+};
+
+export type AllInOneShot = {
+  /** Index into the sent clips. */
+  clip: number;
+  /** Seconds in the sent video. */
+  start: number;
+  end: number;
+  /** Another place or moment begins here. */
+  newScene: boolean;
+};
+
+export type SoundWord = { text: string; at: number; side: "left" | "right" };
+
+export type AllInOnePlan = {
+  theme: string;
+  title: string;
+  titlePack: string;
+  soundPack: string;
+  font: string | null;
+  /** In the order they were filmed or picked. */
+  shots: AllInOneShot[];
+  /** In seconds of the sent video, like the shots. */
+  captions: CaptionCue[];
+  soundWords: SoundWord[];
+};
+
+/** Free text effect for the sound words (id in the text pack catalog). */
+const SOUND_PACK = "effect_bubblegum";
+
+/** What is said, read from the request; broken lines are left out. */
+export function readSpeech(raw: unknown, seconds: number): CaptionCue[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (c): c is CaptionCue =>
+        typeof c?.text === "string" &&
+        typeof c.start === "number" &&
+        typeof c.end === "number" &&
+        c.start >= 0 &&
+        c.end > c.start &&
+        c.start < seconds,
+    )
+    .slice(0, MAX_SPEECH_LINES)
+    .map((c) => ({
+      start: c.start,
+      end: Math.min(c.end, seconds),
+      text: c.text.replace(/[\s«»]+/g, " ").trim().slice(0, 200),
+    }))
+    .sort((a, b) => a.start - b.start);
+}
+
+const clock = (seconds: number) => {
+  const tenths = Math.round(seconds * 10);
+  const minutes = Math.floor(tenths / 600);
+  return `${String(minutes).padStart(2, "0")}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
+};
+
+/** Short on purpose, like the scene caption prompt: a long list of rules made
+ * the captions worse. Limits belong in the code below, not here. */
+export function buildPrompt(opts: AllInOneRequest): string {
+  const wide = ["ko", "ja", "zh"].includes(opts.language);
+  const language = languageLabel(opts.language);
+  const goal = Math.min(opts.length, opts.seconds);
+  return [
+    "너는 영상 편집 전문가야. 사람이 고른 사진과 영상만 가지고 바로 올릴 수 있는 완성된 영상을 만들어줘.",
+    `원본은 원래 영상 파일인데 전송 용량을 줄이기 위해 ${opts.frameSeconds}초 단위로 화면을 넣어 영상을 보낸다.`,
+    `보낸 영상은 고른 파일을 순서대로 이어 붙인 것이고 길이는 ${spokenLength(opts.seconds)}야. 모든 시간은 화면 장수가 아니라 이 영상의 재생 시간으로 적어줘.`,
+    "파일별 시간:",
+    ...opts.clips.map(
+      (c, i) => `${i + 1}. ${c.photo ? "사진" : "영상"} ${clock(c.start)}-${clock(c.end)}`,
+    ),
+    ...(opts.speech.length > 0
+      ? ["영상에서 사람이 하는 말:", ...opts.speech.map((c) => `${clock(c.start)}-${clock(c.end)} «${c.text}»`)]
+      : []),
+    "",
+    "story: 무슨 영상인지 한 문장으로 먼저 정리해줘.",
+    `theme: 영상 분위기에 가장 어울리는 것 하나의 id. ${opts.themes.map((t) => `${t.id}(${t.titles.ko}, ${t.musicGenre} 음악)`).join(", ")}`,
+    `title: 이 영상을 올릴 때 붙일 제목. 띄어쓰기를 포함해 ${titleLimit(opts.language)}자 이내.`,
+    goal < opts.seconds * 0.95
+      ? `shots: 완성된 영상에 남길 구간을 시간 순서대로. 남긴 구간을 모두 더해 ${spokenLength(goal)} 정도가 되게, 볼 만한 순간을 처음부터 끝까지 고르게 골라줘.`
+      : "shots: 완성된 영상에 남길 구간을 시간 순서대로. 흔들리거나 어둡거나 지루하게 반복되는 부분만 빼고 거의 다 남겨줘.",
+    "말하는 도중에는 자르지 마. 장소나 상황이 바뀌는 구간은 newScene을 true로 해줘.",
+    ...(opts.captions
+      ? [
+          "captions: 남긴 구간에 들어갈 나레이션에 해당하는 자막. 장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘.",
+          `자막 하나는 띄어쓰기를 포함해 ${wide ? 22 : 48}자 이내로 짧게 쓰고, 긴 문장은 여러 자막으로 나눠줘. 말투는 영상 분위기에 맞게 하나로 정해줘.`,
+          ...(opts.speech.length > 0 ? ["사람이 말하는 동안에는 자막을 넣지 마."] : []),
+        ]
+      : []),
+    ...(opts.soundWords
+      ? [
+          "soundWords: 화면에서 소리나 움직임이 느껴지는 순간에 튀어나오는 짧은 의성어·의태어. 정말 어울리는 순간에만 넣고, at은 그 순간의 시간, side는 화면에서 중요한 것을 가리지 않는 쪽(left 또는 right).",
+        ]
+      : []),
+    ...(opts.wish ? [`만든 사람의 요청: «${opts.wish}»`] : []),
+    `모든 글은 반드시 ${language}로 쓴다. 이모지와 해시태그는 쓰지 않는다.`,
+    "",
+    '시간은 "분:초"로 적는다. 예: 1분 2초는 "01:02.0"',
+  ].join("\n");
+}
+
+function planSchema(opts: AllInOneRequest) {
+  const text = { type: "STRING" };
+  const list = (properties: Record<string, object>) => ({
+    type: "ARRAY",
+    items: {
+      type: "OBJECT",
+      properties,
+      required: Object.keys(properties),
+      propertyOrdering: Object.keys(properties),
+    },
+  });
+  const properties: Record<string, object> = {
+    // What it is about is settled before anything is chosen.
+    story: text,
+    theme: { type: "STRING", enum: opts.themes.map((t) => t.id) },
+    title: text,
+    shots: list({ start: text, end: text, newScene: { type: "BOOLEAN" } }),
+    // Words first: with the times first they fall on an even grid.
+    ...(opts.captions ? { captions: list({ text, start: text, end: text }) } : {}),
+    ...(opts.soundWords
+      ? { soundWords: list({ text, at: text, side: { type: "STRING", enum: ["left", "right"] } }) }
+      : {}),
+  };
+  return {
+    type: "OBJECT",
+    properties,
+    required: Object.keys(properties),
+    propertyOrdering: Object.keys(properties),
+  };
+}
+
+const lengthOf = (shots: AllInOneShot[]) => shots.reduce((sum, s) => sum + s.end - s.start, 0);
+
+/** [time] moved off the middle of a sentence: past its end (or before its
+ * start) when most of it is kept, otherwise to leave it out. */
+function offSpeech(time: number, edge: "start" | "end", speech: CaptionCue[]): number {
+  const cut = speech.find((c) => c.start < time && time < c.end);
+  if (!cut) return time;
+  const kept = edge === "end" ? time - cut.start : cut.end - time;
+  const keep = kept >= (cut.end - cut.start) / 2;
+  return keep === (edge === "end") ? cut.end : cut.start;
+}
+
+/** The usable shots of the model's answer: inside one clip each, in the
+ * order of the footage, nothing twice, no sentence cut in two. */
+export function readShots(
+  raw: unknown,
+  clips: SentClip[],
+  speech: CaptionCue[],
+): AllInOneShot[] {
+  if (!Array.isArray(raw)) return [];
+  const parts: AllInOneShot[] = [];
+  for (const item of raw as Record<string, unknown>[]) {
+    const from = offSpeech(clockSeconds(item?.start), "start", speech);
+    const to = offSpeech(clockSeconds(item?.end), "end", speech);
+    if (!(to > from)) continue;
+    // One shot over several files is one for each of them.
+    let first = true;
+    clips.forEach((c, clip) => {
+      const start = Math.max(from, c.start);
+      const end = Math.min(to, c.end);
+      if (end - start < MIN_SHOT_SECONDS) return;
+      parts.push({ clip, start, end, newScene: !first || item.newScene === true });
+      first = false;
+    });
+  }
+  parts.sort((a, b) => a.start - b.start);
+  const shots: AllInOneShot[] = [];
+  for (const part of parts) {
+    const start = Math.max(part.start, shots.at(-1)?.end ?? 0);
+    if (part.end - start >= MIN_SHOT_SECONDS) shots.push({ ...part, start });
+  }
+  return shots;
+}
+
+/** Lite models add up badly: brings [shots] near [goal] seconds. Too long:
+ * shots without speech get shorter, then some are left out all over the
+ * video. Too short: shots grow into what was left out next to them. */
+export function fitLength(
+  shots: AllInOneShot[],
+  goal: number,
+  clips: SentClip[],
+  speech: CaptionCue[],
+): AllInOneShot[] {
+  const speaks = (s: AllInOneShot) => speech.some((c) => c.start < s.end && c.end > s.start);
+  let fitted = shots.map((s) => ({ ...s }));
+  const longest = goal * (1 + LENGTH_SLACK);
+  if (lengthOf(fitted) > longest) {
+    const spare = (s: AllInOneShot) =>
+      speaks(s) ? 0 : Math.max(0, s.end - s.start - SHORT_SHOT_SECONDS);
+    const all = fitted.reduce((sum, s) => sum + spare(s), 0);
+    const share = all > 0 ? Math.min(1, (lengthOf(fitted) - goal) / all) : 0;
+    fitted = fitted.map((s) => ({ ...s, end: s.end - spare(s) * share }));
+    while (lengthOf(fitted) > longest && fitted.length > 1) {
+      // The one closest to its neighbours is missed least; the first and the
+      // last stay, they open and close the video.
+      const silent = fitted.slice(1).filter((s) => !speaks(s));
+      const pool = silent.length > 0 ? silent : fitted.slice(1);
+      const gap = (s: AllInOneShot) => {
+        const i = fitted.indexOf(s);
+        return (fitted[i + 1]?.end ?? Infinity) - fitted[i - 1].start;
+      };
+      const drop = pool.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+      const i = fitted.indexOf(drop);
+      if (drop.newScene && fitted[i + 1]) fitted[i + 1].newScene = true;
+      fitted.splice(i, 1);
+    }
+    // One long talk is all there is.
+    if (lengthOf(fitted) > longest) fitted[0].end = fitted[0].start + longest;
+    return fitted;
+  }
+  let missing = goal * MIN_FILL - lengthOf(fitted);
+  for (let i = 0; missing > 0 && i < fitted.length; i++) {
+    const shot = fitted[i];
+    const next = fitted[i + 1];
+    const limit = Math.min(clips[shot.clip].end, next?.start ?? Infinity);
+    const grow = Math.min(missing / (fitted.length - i), limit - shot.end);
+    if (grow <= 0) continue;
+    const before = shot.end;
+    shot.end = Math.min(limit, offSpeech(shot.end + grow, "end", speech));
+    if (shot.end < before) shot.end = before;
+    missing -= shot.end - before;
+  }
+  return fitted;
+}
+
+function readCaptions(raw: unknown, seconds: number): CaptionCue[] {
+  if (!Array.isArray(raw)) return [];
+  const cues = (raw as Record<string, unknown>[]).flatMap((c) => {
+    const text = cleanLine(c?.text, NARRATION_MAX_TEXT_CHARS / 1.5);
+    const start = clockSeconds(c?.start);
+    const end = clockSeconds(c?.end);
+    return text && start < seconds && end > start ? [{ text, start, end }] : [];
+  });
+  cues.sort((a, b) => a.start - b.start);
+  return timeCues(dropRepeats(cues.slice(0, NARRATION_MAX_TEXTS)), seconds).filter(
+    (c) => c.end > c.start,
+  );
+}
+
+function readSoundWords(raw: unknown, seconds: number, language: string): SoundWord[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as Record<string, unknown>[])
+    .flatMap((w): SoundWord[] => {
+      const text = cleanLine(w?.text, titleLimit(language));
+      const at = clockSeconds(w?.at);
+      if (!text || !(at < seconds)) return [];
+      return [{ text, at, side: w.side === "left" ? "left" : "right" }];
+    })
+    .sort((a, b) => a.at - b.at)
+    .slice(0, MAX_SOUND_WORDS);
+}
+
+/** The model's answer as a plan, or null when it has nothing to show. */
+export function readPlan(
+  json: Record<string, unknown>,
+  opts: AllInOneRequest,
+): AllInOnePlan | null {
+  const theme = opts.themes.find((t) => t.id === json.theme);
+  const goal = Math.min(opts.length, opts.seconds);
+  const shots = fitLength(readShots(json.shots, opts.clips, opts.speech), goal, opts.clips, opts.speech);
+  if (!theme || shots.length === 0) return null;
+  return {
+    theme: theme.id,
+    title: cleanLine(json.title, titleLimit(opts.language)),
+    ...textLookOf(theme.id, opts.language),
+    soundPack: SOUND_PACK,
+    shots,
+    captions: opts.captions ? readCaptions(json.captions, opts.seconds) : [],
+    soundWords: opts.soundWords ? readSoundWords(json.soundWords, opts.seconds, opts.language) : [],
+  };
+}
+
+export async function planAllInOne(
+  video: Buffer,
+  opts: AllInOneRequest,
+): Promise<{ plan: AllInOnePlan; usage: CaptionUsage }> {
+  const { json, usage } = await generateJson({
+    tag: "all-in-one",
+    model: SCENE_MODEL,
+    media: video,
+    mimeType: "video/mp4",
+    prompt: buildPrompt(opts),
+    schema: planSchema(opts),
+    temperature: 0.7,
+    thinkingLevel: "low",
+    fps: 1 / opts.frameSeconds,
+  });
+  const plan = readPlan(json, opts);
+  console.log(
+    `[all-in-one] ${usage.model} ${opts.seconds.toFixed(1)}s goal=${opts.length}s clips=${opts.clips.length} speech=${opts.speech.length} lang=${opts.language} theme=${plan?.theme ?? "none"} shots=${plan?.shots.length ?? 0} total=${lengthOf(plan?.shots ?? []).toFixed(1)}s captions=${plan?.captions.length ?? 0} words=${plan?.soundWords.length ?? 0} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+  );
+  if (!plan) throw new CaptionError("upstream_empty", 502);
+  return { plan, usage };
+}
+
+/** Long footage is looked over first: every picture of the sent video (one
+ * per 2 s, ≤ 90) stands for a stretch of it. */
+export type OverviewRequest = {
+  /** Pictures in the video. */
+  pictures: number;
+  /** How many the app has room for. */
+  wanted: number;
+  frameSeconds: SceneFrameSeconds;
+  wish: string;
+};
+
+export function buildOverviewPrompt(opts: OverviewRequest): string {
+  return [
+    "너는 영상 편집 전문가야. 사람이 찍은 긴 원본에서 완성 영상에 쓸 순간을 골라줘.",
+    `보낸 영상은 긴 원본 전체에서 화면을 고른 간격으로 ${opts.pictures}장 뽑아 ${opts.frameSeconds}초에 한 장씩 이어 붙인 것이다.`,
+    `moments: 볼 만하고 이야기가 되는 순간 ${opts.wanted}개의 시간. 비슷한 장면은 가장 좋은 것만 고르고, 흔들리거나 어두운 장면은 빼고, 처음부터 끝까지 흐름이 이어지게 골라줘.`,
+    ...(opts.wish ? [`만든 사람의 요청: «${opts.wish}»`] : []),
+    '시간은 이 영상의 재생 시간을 "분:초"로 적는다. 예: 1분 2초는 "01:02.0"',
+  ].join("\n");
+}
+
+/** The pictures the model named, as indexes in order, each once. */
+export function readMoments(raw: unknown, opts: OverviewRequest): number[] {
+  if (!Array.isArray(raw)) return [];
+  const found = new Set<number>();
+  for (const time of raw) {
+    const index = Math.floor(clockSeconds(time) / opts.frameSeconds);
+    if (index >= 0 && index < opts.pictures) found.add(index);
+    if (found.size === opts.wanted) break;
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+export async function pickMoments(
+  video: Buffer,
+  opts: OverviewRequest,
+): Promise<{ moments: number[]; usage: CaptionUsage }> {
+  const { json, usage } = await generateJson({
+    tag: "all-in-one-overview",
+    model: SCENE_MODEL,
+    media: video,
+    mimeType: "video/mp4",
+    prompt: buildOverviewPrompt(opts),
+    schema: {
+      type: "OBJECT",
+      properties: { moments: { type: "ARRAY", items: { type: "STRING" } } },
+      required: ["moments"],
+    },
+    temperature: 0.4,
+    thinkingLevel: "low",
+    fps: 1 / opts.frameSeconds,
+  });
+  const moments = readMoments(json.moments, opts);
+  console.log(
+    `[all-in-one] overview ${usage.model} pictures=${opts.pictures} wanted=${opts.wanted} got=${moments.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+  );
+  if (moments.length === 0) throw new CaptionError("upstream_empty", 502);
+  return { moments, usage };
+}

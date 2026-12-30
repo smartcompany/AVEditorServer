@@ -152,7 +152,7 @@ export async function linkPhoneId(
 
 /** AI features whose first run on a phone costs nothing, as the ledger notes
  * them. Each is free once on its own. */
-export type FreeRunKind = "free_captions" | "free_auto_cut";
+export type FreeRunKind = "free_captions" | "free_auto_cut" | "free_all_in_one";
 
 /** Free runs that gave nothing before the free one counts as used (the
  * app's FirstFreeRun has the same number). */

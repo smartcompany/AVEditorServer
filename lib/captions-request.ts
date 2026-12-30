@@ -67,7 +67,7 @@ export async function unitsForLength(
   const adSeconds = config.economy.adSeconds[featureId];
   if (!adSeconds || featureCost(featureId, config) === 0) return 1;
   const units = Math.max(1, Math.ceil(seconds / adSeconds));
-  if (units > 1 && !["credits", "pass", "free"].includes(request.headers.get("x-pay") ?? "")) {
+  if (units > 1 && !["credits", "pass", "free", "run"].includes(request.headers.get("x-pay") ?? "")) {
     return NextResponse.json({ error: "needs_credits", units }, { status: 402 });
   }
   return units;
@@ -190,11 +190,11 @@ export async function refundCharge(
 }
 
 /** How the call was paid: credits, a saved free run (`pass`), an ad,
- * nothing (`free`), or on an earlier call of the same run (`run`). */
+ * nothing (`free`), or on another call of the same run (`run`). */
 function paidWith(h: Headers, credits: number, runPart: boolean): string {
-  if (runPart) return "run";
-  if (credits > 0) return "credits";
   const pay = h.get("x-pay");
+  if (runPart || pay === "run") return "run";
+  if (credits > 0) return "credits";
   return pay === "pass" || pay === "free" ? pay : "ad";
 }
 

@@ -1,0 +1,133 @@
+/** What the AI all-in-one makes of a model's answer (no network):
+ * npm run test:all-in-one */
+import assert from "node:assert/strict";
+
+import {
+  type AllInOneRequest,
+  buildPrompt,
+  fitLength,
+  readMoments,
+  readPlan,
+  readShots,
+} from "@/lib/all-in-one-ai";
+import type { AutoCutThemeItem } from "@/lib/auto-cut-themes";
+import { issueRunToken, issueTextsToken, verifyRunToken } from "@/lib/narration";
+
+process.env.GEMINI_API_KEY = "test";
+
+const theme = { id: "travel", titles: { ko: "여행", en: "Travel" }, musicGenre: "travel" } as unknown as AutoCutThemeItem;
+const clips = [
+  { photo: false, start: 0, end: 60 },
+  { photo: true, start: 60, end: 64 },
+  { photo: false, start: 64, end: 120 },
+];
+const speech = [{ start: 10, end: 14, text: "여기 진짜 좋다" }];
+const request: AllInOneRequest = {
+  seconds: 120,
+  frameSeconds: 2,
+  language: "ko",
+  clips,
+  speech,
+  themes: [theme],
+  length: 30,
+  captions: true,
+  soundWords: true,
+  wish: "음식 위주로",
+};
+const total = (shots: { start: number; end: number }[]) =>
+  shots.reduce((sum, s) => sum + s.end - s.start, 0);
+
+// A shot over two files becomes two; order and overlaps are put right.
+{
+  const shots = readShots(
+    [
+      { start: "01:10.0", end: "01:20.0", newScene: true },
+      { start: "00:55.0", end: "01:04.0", newScene: false },
+      { start: "00:50.0", end: "00:57.0", newScene: false },
+      { start: "x", end: "00:03.0" },
+    ],
+    clips,
+    [],
+  );
+  assert.deepEqual(
+    shots.map((s) => [s.clip, s.start, s.end]),
+    [[0, 50, 57], [0, 57, 60], [1, 60, 64], [2, 70, 80]],
+  );
+}
+// Sentences stay whole or go.
+{
+  const [a, b] = readShots(
+    [
+      { start: "00:05.0", end: "00:13.0" },
+      { start: "00:13.5", end: "00:20.0" },
+    ],
+    clips,
+    speech,
+  );
+  assert.deepEqual([a.start, a.end, b.start, b.end], [5, 14, 14, 20]);
+  assert.equal(readShots([{ start: "00:05.0", end: "00:11.0" }], clips, speech)[0].end, 10);
+}
+// Near the wanted length, from both sides, without losing the talk.
+{
+  const shot = (start: number, end: number, clip = 0) => ({ clip, start, end, newScene: false });
+  const long = fitLength([shot(0, 20), shot(22, 58), shot(64, 118, 2)], 30, clips, speech);
+  assert.ok(total(long) >= 25 && total(long) <= 34.6, `${total(long)}`);
+  assert.deepEqual([long[0].start, long[0].end], [0, 20]);
+  const many = Array.from({ length: 50 }, (_, i) => shot(64 + i, 65 + i, 2));
+  const fewer = fitLength(many, 30, clips, []);
+  assert.ok(total(fewer) <= 34.6 && fewer[0].start === 64 && fewer.at(-1)!.start > 100);
+  const grown = fitLength([shot(0, 3), shot(30, 32), shot(64, 66, 2)], 30, clips, speech);
+  assert.ok(total(grown) >= 20.9, `${total(grown)}`);
+  for (const [i, s] of grown.entries()) assert.ok(s.end <= (grown[i + 1]?.start ?? 120));
+  assert.ok(!grown.some((s) => s.end > 10 && s.end < 14));
+}
+// A whole answer.
+{
+  const plan = readPlan(
+    {
+      theme: "travel",
+      title: "제주에서 보낸 하루 🌊",
+      shots: [{ start: "00:00.0", end: "00:20.0", newScene: true }, { start: "01:04.0", end: "01:14.0", newScene: true }],
+      captions: [
+        { text: "드디어 도착!", start: "00:01.0", end: "00:20.0" },
+        { text: "드디어 도착!", start: "00:05.0", end: "00:08.0" },
+        { text: "바다가 보여요", start: "01:05.0", end: "01:08.0" },
+      ],
+      soundWords: [{ text: "철썩", at: "01:06.0", side: "left" }, { text: "", at: "00:01.0" }],
+    },
+    request,
+  )!;
+  assert.equal(plan.title, "제주에서 보낸 하루");
+  assert.deepEqual(plan.captions.map((c) => [c.text, c.start]), [["드디어 도착!", 1], ["바다가 보여요", 65]]);
+  assert.ok(plan.captions[0].end < 5);
+  assert.deepEqual(plan.soundWords, [{ text: "철썩", at: 66, side: "left" }]);
+  assert.equal(readPlan({ theme: "nope", shots: [] }, request), null);
+}
+// Only what was asked for is in the prompt.
+{
+  const prompt = buildPrompt(request);
+  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "00:00.0-01:00.0", "30초"]) {
+    assert.ok(prompt.includes(part), part);
+  }
+  const plain = buildPrompt({ ...request, captions: false, soundWords: false, speech: [], wish: "", length: 180 });
+  for (const part of ["captions:", "soundWords:", "요청", "사람이 하는 말"]) assert.ok(!plain.includes(part), part);
+}
+// The voice token covers the run's captions and nothing else.
+{
+  const token = issueTextsToken(["하나", "둘", "셋"]);
+  assert.ok(verifyRunToken(token, "female_calm", ["하나", "셋"]));
+  assert.ok(!verifyRunToken(token, "female_calm", ["하나", "넷"]));
+  assert.ok(!verifyRunToken(token, "female_calm", ["하나", "하나"]));
+  assert.ok(!verifyRunToken(token, "female_calm", ["하나"], Date.now() + 2 * 3600_000));
+  assert.ok(!verifyRunToken(`${token}x`, "female_calm", ["하나"]));
+  const run = issueRunToken("male_firm", ["하나", "하나"]);
+  assert.ok(verifyRunToken(run, "male_firm", ["하나", "하나"]));
+  assert.ok(!verifyRunToken(run, "male_calm", ["하나", "하나"]));
+}
+// Long footage: the pictures named, each once and inside the video.
+{
+  const opts = { pictures: 90, wanted: 3, frameSeconds: 2 as const, wish: "" };
+  assert.deepEqual(readMoments(["01:01.0", "00:02.0", "00:03.9", "09:00.0", "x", "00:00.0"], opts), [0, 1, 30]);
+  assert.deepEqual(readMoments(null, opts), []);
+}
+console.log("all-in-one ok");

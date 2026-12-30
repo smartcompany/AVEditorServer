@@ -30,33 +30,7 @@ type Experiment = {
   saved: (row: EventRow) => boolean;
 };
 
-const pickedFrom = (source: string) => (row: EventRow) =>
-  row.event === "media_pick_done" && row.props?.source === source;
-
 export const EXPERIMENTS: readonly Experiment[] = [
-  {
-    id: "auto_cut_intro",
-    title: "자동 컷",
-    question: "버튼을 누르면 무엇이 먼저 나올까?",
-    a: { key: "album", label: "앨범 바로 열기" },
-    b: { key: "menu", label: "자동 컷 화면 먼저 보기" },
-    initial: "menu",
-    picked: pickedFrom("auto_cut"),
-    saved: (row) => row.event === "export_completed" && typeof row.props?.auto_cut === "string",
-  },
-  {
-    id: "video_cut_intro",
-    title: "영상 자르기",
-    question: "버튼을 누르면 무엇이 먼저 나올까?",
-    a: { key: "album", label: "앨범 바로 열기" },
-    b: { key: "menu", label: "메뉴 화면 먼저 보기" },
-    initial: "menu",
-    picked: pickedFrom("cut"),
-    // Stopped halfway through a split: the first files are saved.
-    saved: (row) =>
-      row.event === "video_cut_saved" ||
-      (/^video_cut_(cancelled|failed)$/.test(row.event) && Number(row.props?.saved) > 0),
-  },
   {
     id: "new_video_intro",
     title: "새 영상",
@@ -65,7 +39,7 @@ export const EXPERIMENTS: readonly Experiment[] = [
     b: { key: "empty", label: "빈 프로젝트 먼저 열기" },
     initial: "album",
     // Also logged when the first video is added in the empty project.
-    picked: pickedFrom("gallery"),
+    picked: (row) => row.event === "media_pick_done" && row.props?.source === "gallery",
     saved: (row) => row.event === "export_completed" && typeof row.props?.auto_cut !== "string",
   },
 ];
@@ -77,9 +51,6 @@ const EVENTS = [
   "session_start",
   "media_pick_done",
   "export_completed",
-  "video_cut_saved",
-  "video_cut_cancelled",
-  "video_cut_failed",
 ] as const;
 
 /** [fixed]: everyone sees this one; null while a run goes on. */

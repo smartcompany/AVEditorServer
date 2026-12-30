@@ -50,13 +50,15 @@ export async function POST(request: NextRequest) {
         console.error(`[credits bootstrap] ${kind}:`, e);
         return false;
       });
-    const [freeCaptionsUsed, freeAutoCutUsed] = await Promise.all([
+    const [freeCaptionsUsed, freeAutoCutUsed, freeAllInOneUsed] = await Promise.all([
       used("free_captions"),
       used("free_auto_cut"),
+      used("free_all_in_one"),
     ]);
     return json({
       freeCaptionsUsed,
       freeAutoCutUsed,
+      freeAllInOneUsed,
       balance: account.balance,
       planTier: account.plan_tier,
       economy: costMap(plansConfig),

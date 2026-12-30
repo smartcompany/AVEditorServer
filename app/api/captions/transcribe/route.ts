@@ -33,7 +33,8 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  * Body: the audio bytes (≤ 5 min). Returns `{ language, cues: [{start, end,
  * text}] }` with times in seconds from the start of the audio.
  *
- * `x-pay`: `ad` (default), `pass` (a saved free run) or `credits`.
+ * `x-pay`: `ad` (default), `pass` (a saved free run), `run` (part of an AI
+ * all-in-one run, which is paid on its own route) or `credits`.
  * `x-pay: credits` (+ `x-install-id`, the credit device key) charges the
  * dashboard-set auto captions cost first and refunds it if recognition
  * fails (`refunded`); the response then carries `balance`. When it finds no

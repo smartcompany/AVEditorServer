@@ -23,7 +23,7 @@ const REPEAT_SIMILARITY = 0.7;
 
 /** A lite model: gemini-3.8-flash named places better but doubles in price
  * on 2027-01-01. */
-const MODEL = "gemini-3.5-flash-lite";
+export const SCENE_MODEL = "gemini-3.5-flash-lite";
 
 /** Seconds between frames: newer apps send one every 2 s, older ones 1 s. */
 export const SCENE_FRAME_SECONDS = [1, 2] as const;
@@ -113,13 +113,13 @@ export function timeCues(cues: CaptionCue[], seconds: number): CaptionCue[] {
 const KOREAN_NAMES = new Intl.DisplayNames(["ko"], { type: "language" });
 
 /** The caption language as the Korean prompt names it, e.g. "영어(English)". */
-function languageLabel(code: string): string {
+export function languageLabel(code: string): string {
   const own = code === "zh" ? "Simplified Chinese, 简体" : LANGUAGE_NAMES[code];
   return `${KOREAN_NAMES.of(code)}(${own})`;
 }
 
 /** "1분 57초", or "48초" under a minute. */
-function spokenLength(seconds: number): string {
+export function spokenLength(seconds: number): string {
   const total = Math.round(seconds);
   const minutes = Math.floor(total / 60);
   return minutes > 0 ? `${minutes}분 ${total % 60}초` : `${total}초`;
@@ -127,7 +127,7 @@ function spokenLength(seconds: number): string {
 
 /** "01:02.5" → 62.5; NaN when it isn't a time. Asked for plain seconds, the
  * model often wrote 1:02 as 102, which lost every caption past a minute. */
-function clockSeconds(v: unknown): number {
+export function clockSeconds(v: unknown): number {
   if (typeof v !== "string" || !/^\d+(:\d+){1,2}(\.\d+)?$/.test(v.trim())) return NaN;
   return v.trim().split(":").reduce((total, part) => total * 60 + Number(part), 0);
 }
@@ -206,7 +206,7 @@ export async function writeSceneCaptions(opts: {
 }): Promise<{ cues: CaptionCue[]; usage: CaptionUsage }> {
   const { json, usage } = await generateJson({
     tag: "scene",
-    model: MODEL,
+    model: SCENE_MODEL,
     media: opts.video,
     mimeType: "video/mp4",
     prompt: buildPrompt(opts),

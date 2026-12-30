@@ -140,31 +140,47 @@ export function issueRunToken(
   return `${payload}.${sign(payload)}`;
 }
 
-/** True when [token] was issued for exactly this voice and these texts and
- * has not expired. */
+/** True when [token] was issued for exactly this voice and these texts, or
+ * for texts that hold all of these, and has not expired. */
 export function verifyRunToken(
   token: string,
   voice: NarrationVoice,
   texts: string[],
   now = Date.now(),
 ): boolean {
+  const data = readToken(token, now);
+  if (!data) return false;
+  if (Array.isArray(data.t)) {
+    const paid = new Set(data.t);
+    return new Set(texts).size === texts.length && texts.every((t) => paid.has(textHash(t)));
+  }
+  return data.h === runHash(voice, texts);
+}
+
+const textHash = (text: string) =>
+  createHash("sha256").update(text.trim()).digest("base64url").slice(0, 12);
+
+/** Token that lets [texts], or some of them, be spoken for an hour in any
+ * voice: their voice was paid with the run that wrote them. */
+export function issueTextsToken(texts: string[], now = Date.now()): string {
+  const payload = Buffer.from(
+    JSON.stringify({ t: texts.map(textHash), exp: now + TOKEN_TTL_MS }),
+  ).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+
+/** What [token] says, or null when it was not issued here or has expired. */
+function readToken(token: string, now: number): Record<string, unknown> | null {
   const [payload, sig] = token.split(".");
-  if (!payload || !sig) return false;
+  if (!payload || !sig) return null;
   const a = Buffer.from(sig);
   const b = Buffer.from(sign(payload));
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString()) as {
-      h?: unknown;
-      exp?: unknown;
-    };
-    return (
-      typeof data.exp === "number" &&
-      data.exp > now &&
-      data.h === runHash(voice, texts)
-    );
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString());
+    return typeof data?.exp === "number" && data.exp > now ? data : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
