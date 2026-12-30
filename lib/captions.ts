@@ -114,6 +114,10 @@ export async function transcribeAudio(opts: {
     prompt: buildPrompt(opts.language),
     schema: RESPONSE_SCHEMA,
     temperature: 0,
+    // Fast speech takes up to ~65 tokens a second. Music and noise can make
+    // the model repeat one line until the time is up.
+    maxOutputTokens: Math.round(1_000 + opts.seconds * 80),
+    firstTryMs: Math.round(15_000 + opts.seconds * 150),
   });
   const cues = parseCues(json.cues, opts.seconds);
   console.log(

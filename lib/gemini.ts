@@ -59,6 +59,21 @@ export class CaptionError extends Error {
   }
 }
 
+type GeminiAnswer = {
+  candidates?: {
+    content?: { parts?: { text?: string }[] };
+    finishReason?: string;
+  }[];
+  usageMetadata?: Record<string, unknown>;
+};
+
+/** For all tries together: the function itself ends after 60 s. */
+const BUDGET_MS = 55_000;
+/** Less than this is not worth another try. */
+const MIN_RETRY_MS = 10_000;
+/** Gets a model out of repeating itself. */
+const LOOSER_TEMPERATURE = 0.5;
+
 /** Sends [media] and [prompt], returns the parsed JSON answer. */
 export async function generateJson(opts: {
   /** Log prefix, e.g. `captions`. */
@@ -73,11 +88,16 @@ export async function generateJson(opts: {
   thinkingLevel?: "low";
   /** Frames per second Gemini samples from a video (its default is 1). */
   fps?: number;
+  /** Longest sensible answer. A model caught in a loop stops there and is
+   * asked once more, a little less strictly. */
+  maxOutputTokens?: number;
+  /** Time the first try gets before it is asked once more. */
+  firstTryMs?: number;
 }): Promise<{ json: Record<string, unknown>; usage: CaptionUsage }> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new CaptionError("not_configured", 503);
 
-  const body = {
+  const payloadFor = (temperature: number) => JSON.stringify({
     contents: [
       {
         parts: [
@@ -95,42 +115,58 @@ export async function generateJson(opts: {
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: opts.schema,
-      temperature: opts.temperature,
+      temperature,
+      ...(opts.maxOutputTokens
+        ? { maxOutputTokens: opts.maxOutputTokens }
+        : {}),
       ...(opts.thinkingLevel
         ? { thinkingConfig: { thinkingLevel: opts.thinkingLevel } }
         : {}),
     },
-  };
+  });
 
   // One retry for brief Gemini trouble (overload 503, rate limit 429, other
   // 5xx), only while there is time left in the 60 s function budget, so a
   // user who watched an ad isn't failed by a momentary spike.
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.model)}:generateContent`;
-  const payload = JSON.stringify(body);
   const startedAt = Date.now();
-  let res: Response;
+  let stuck = false;
+  const left = () => BUDGET_MS - (Date.now() - startedAt);
+  let data: GeminiAnswer;
   for (let attempt = 1; ; attempt++) {
-    const elapsed = Date.now() - startedAt;
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: payload,
-      signal: AbortSignal.timeout(Math.max(5_000, 55_000 - elapsed)),
-      cache: "no-store",
-    });
-    if (res.ok) break;
-    const detail = (await res.text()).slice(0, 300);
-    console.error(`[${opts.tag}] gemini ${res.status} (try ${attempt}): ${detail}`);
-    const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt >= 2 || Date.now() - startedAt > 20_000) {
-      throw new CaptionError("upstream_failed", 502);
+    const last = attempt >= 2;
+    const limit = last ? left() : Math.min(opts.firstTryMs ?? BUDGET_MS, left());
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: payloadFor(last && stuck ? LOOSER_TEMPERATURE : opts.temperature),
+        signal: AbortSignal.timeout(Math.max(5_000, limit)),
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const detail = (await res.text()).slice(0, 300);
+        console.error(`[${opts.tag}] gemini ${res.status} (try ${attempt}): ${detail}`);
+        const retryable = res.status === 429 || res.status >= 500;
+        if (!retryable || last || Date.now() - startedAt > 20_000) {
+          throw new CaptionError("upstream_failed", 502);
+        }
+        await new Promise((r) => setTimeout(r, 1_500));
+        continue;
+      }
+      data = (await res.json()) as GeminiAnswer;
+    } catch (e) {
+      if (!(e instanceof Error) || e.name !== "TimeoutError") throw e;
+      console.error(`[${opts.tag}] gemini gave no answer in ${limit} ms (try ${attempt})`);
+      if (last || left() < MIN_RETRY_MS) throw new CaptionError("upstream_timeout", 504);
+      stuck = true;
+      continue;
     }
-    await new Promise((r) => setTimeout(r, 1_500));
+    if (data.candidates?.[0]?.finishReason !== "MAX_TOKENS") break;
+    console.error(`[${opts.tag}] gemini answer too long (try ${attempt})`);
+    if (last || left() < MIN_RETRY_MS) throw new CaptionError("upstream_too_long", 502);
+    stuck = true;
   }
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-    usageMetadata?: Record<string, unknown>;
-  };
   const text = data.candidates?.[0]?.content?.parts
     ?.map((part) => part.text ?? "")
     .join("");

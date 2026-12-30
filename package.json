@@ -9,6 +9,7 @@
     "lint": "next lint",
     "test:all-in-one": "npx --yes tsx scripts/test-all-in-one.ts",
     "test:credits": "npx --yes tsx scripts/test-credits.ts",
+    "test:gemini": "npx --yes tsx scripts/test-gemini.ts",
     "test:experiments": "npx --yes tsx scripts/test-experiments.ts",
     "export:transitions": "npx --yes tsx scripts/export-transition-catalog.ts",
     "seed:transitions": "npx --yes tsx scripts/seed-transition-catalog.ts",
