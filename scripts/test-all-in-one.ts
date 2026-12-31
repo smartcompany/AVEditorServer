@@ -85,17 +85,19 @@ const total = (shots: { start: number; end: number }[]) =>
   assert.deepEqual([a.start, a.end, b.start, b.end], [5, 14, 14, 20]);
   assert.equal(readShots([{ start: "00:05.0", end: "00:11.0" }], clips, speech, [])[0].end, 10);
 }
-// Lyrics are left out, and only this feature asks about them.
+// Only clear talk is left, and only this feature asks for the kind.
 {
   const cues = [
-    { start: 1, end: 2, text: "안녕", sung: false },
-    { start: 3, end: 4, text: "sadece aşk", sung: true },
-    { start: 5, end: 6, text: "또 봐" },
+    { start: 1, end: 2, text: "안녕", kind: "talk" },
+    { start: 3, end: 4, text: "sadece aşk", kind: "song" },
+    { start: 4, end: 5, text: "buongiorno", kind: "background" },
+    { start: 5, end: 6, text: "또 봐", kind: "talk" },
+    { start: 6, end: 7, text: "شكرا", kind: "unclear" },
   ];
   assert.deepEqual(parseCues(spokenOnly(cues), 10).map((c) => c.text), ["안녕", "또 봐"]);
   assert.deepEqual(parseCues(spokenOnly(null), 10), []);
-  assert.ok(buildCaptionPrompt(null, true).includes("sung"));
-  assert.ok(!buildCaptionPrompt("ko").includes("sung"));
+  assert.ok(buildCaptionPrompt(null, true).includes("set kind"));
+  assert.ok(!buildCaptionPrompt("ko").includes("set kind"));
 }
 // Near the wanted length, from both sides, without losing the talk.
 {
