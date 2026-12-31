@@ -33,6 +33,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     [...url.searchParams].every(([k, v]) => {
       if (reserved.has(k)) return true;
       if (v === "is.null") return row[k] == null;
+      if (v.startsWith("gte.")) return String(row[k]) >= v.slice(4);
       assert.ok(v.startsWith("eq."), `filter ${k}=${v}`);
       return row[k] != null && String(row[k]) === v.slice(3);
     });
@@ -295,6 +296,62 @@ async function main() {
       await accounts.linkFirebaseUid(PHONE, "A");
       assert.equal(await accounts.freeRunUsed(PHONE, "free_captions"), true);
       assert.ok(total() >= before);
+    },
+    async "an ad pays for so many runs a day, by the phone's clock"() {
+      const { adRunsOf, dayStart, noteAdRun, readUtcOffset, refuseUsedAdRun } =
+        await import("../lib/ad-runs");
+      const KST = 540;
+      assert.equal(
+        dayStart(KST, Date.parse("2026-12-31T14:59:00Z")).toISOString(),
+        "2026-12-30T15:00:00.000Z",
+      );
+      assert.equal(
+        dayStart(KST, Date.parse("2026-12-31T15:00:00Z")).toISOString(),
+        "2026-12-31T15:00:00.000Z",
+      );
+      assert.equal(
+        dayStart(-300, Date.parse("2026-12-31T04:00:00Z")).toISOString(),
+        "2026-12-30T05:00:00.000Z",
+      );
+      assert.deepEqual(
+        [null, "", "x", "900", "540", 0].map(readUtcOffset),
+        [null, null, null, null, 540, 0],
+      );
+
+      const run = (pay: string, install = "random-old", offset: string | null = "540") =>
+        new Request("http://x.test", {
+          headers: {
+            "x-pay": pay,
+            "x-install-id": install,
+            ...(offset === null ? {} : { "x-utc-offset": offset }),
+          },
+        });
+      const config = defaultPlansConfig();
+      assert.deepEqual(await adRunsOf("random-old", config, KST), {
+        all_in_one: { perDay: 1, left: 1 },
+      });
+      assert.equal(await refuseUsedAdRun(run("ad"), "all_in_one"), null);
+      assert.equal((await refuseUsedAdRun(run("ad", "random-old", null), "all_in_one"))!.status, 400);
+      await noteAdRun(run("credits"), "all_in_one");
+      assert.equal(await refuseUsedAdRun(run("ad"), "all_in_one"), null);
+      await noteAdRun(run("ad"), "all_in_one");
+      const refused = (await refuseUsedAdRun(run("ad"), "all_in_one"))!;
+      assert.equal(refused.status, 402);
+      assert.deepEqual(await refused.json(), { error: "ad_used_today" });
+      // Only the ad is used up, and only for this phone.
+      assert.equal(await refuseUsedAdRun(run("credits"), "all_in_one"), null);
+      assert.equal(await refuseUsedAdRun(run("ad", "somebody-else"), "all_in_one"), null);
+      // A new install of the same phone finds it.
+      await accounts.linkPhoneId("random-old", PHONE);
+      assert.equal((await refuseUsedAdRun(run("ad", PHONE), "all_in_one"))!.status, 402);
+      // Tomorrow it is there again.
+      for (const row of db.aveditor_credit_ledger) {
+        row.created_at = new Date(dayStart(KST).getTime() - 1000).toISOString();
+      }
+      assert.equal(await refuseUsedAdRun(run("ad"), "all_in_one"), null);
+      // The dashboard can turn it off.
+      config.economy.adRunsPerDay.all_in_one = 0;
+      assert.equal((await adRunsOf("random-old", config, KST)).all_in_one.left, 0);
     },
     async "a purchase signed with a home-made key is refused"() {
       const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });

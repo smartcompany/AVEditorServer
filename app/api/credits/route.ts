@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { adRunsAnswer } from "@/lib/ad-runs";
 import { bootstrapAccount } from "@/lib/credit-accounts";
 import { costMap } from "@/lib/credits";
 import { getPlansConfig } from "@/lib/plans-config-store";
@@ -12,7 +13,8 @@ function json(data: unknown, status = 200) {
   });
 }
 
-/** GET /api/credits?deviceKey=… — balance + economy catalog. */
+/** GET /api/credits?deviceKey=…&utcOffset=540 — balance + economy catalog, and
+ * with the phone's clock what ads still pay for today. */
 export async function GET(request: NextRequest) {
   if (!hasSupabaseConfig()) {
     return json({ error: "credits_unavailable" }, 503);
@@ -26,6 +28,11 @@ export async function GET(request: NextRequest) {
       getPlansConfig(),
     ]);
     return json({
+      ...(await adRunsAnswer(
+        deviceKey,
+        plansConfig,
+        request.nextUrl.searchParams.get("utcOffset"),
+      )),
       balance: account.balance,
       planTier: account.plan_tier,
       economy: costMap(plansConfig),

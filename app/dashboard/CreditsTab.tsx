@@ -15,6 +15,8 @@ type Feature = {
   cost: number;
   /** Seconds one ad covers and what can be set; null: no length. */
   adLength: { of: string; seconds: number; min: number; max: number } | null;
+  /** Runs a day an ad pays for; null: no limit. */
+  adRuns: { perDay: number; max: number } | null;
   uses: number;
   spent: number;
   refunded: number;
@@ -44,6 +46,7 @@ const REASON_LABELS: Record<string, string> = {
   bootstrap: "가입 시작 크레딧",
   monthly_grant: "구독 월 지급",
   ad_reward: "광고 보상",
+  ad_run: "광고 보고 만들기 (하루 제한)",
   spend_feature: "기능 사용",
   refund_feature: "기능 실패 환불",
   spend_export: "내보내기 사용 (이전 방식)",
@@ -69,6 +72,7 @@ export default function CreditsTab() {
   const [loading, setLoading] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [adDrafts, setAdDrafts] = useState<Record<string, string>>({});
+  const [runDrafts, setRunDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -90,6 +94,11 @@ export default function CreditsTab() {
           next.features.flatMap((f) => (f.adLength ? [[f.id, String(f.adLength.seconds)]] : [])),
         ),
       );
+      setRunDrafts(
+        Object.fromEntries(
+          next.features.flatMap((f) => (f.adRuns ? [[f.id, String(f.adRuns.perDay)]] : [])),
+        ),
+      );
     } catch (e) {
       setError(String(e));
     } finally {
@@ -107,13 +116,17 @@ export default function CreditsTab() {
         (drafts[f.id] !== undefined && drafts[f.id] !== String(f.cost)) ||
         (f.adLength !== null &&
           adDrafts[f.id] !== undefined &&
-          adDrafts[f.id] !== String(f.adLength.seconds)),
+          adDrafts[f.id] !== String(f.adLength.seconds)) ||
+        (f.adRuns !== null &&
+          runDrafts[f.id] !== undefined &&
+          runDrafts[f.id] !== String(f.adRuns.perDay)),
     ) ?? false;
 
   const save = async () => {
     if (!data) return;
     const featureCosts: Record<string, number> = {};
     const adSeconds: Record<string, number> = {};
+    const adRunsPerDay: Record<string, number> = {};
     for (const f of data.features) {
       const v = Number(drafts[f.id]);
       if (!Number.isFinite(v) || v < 0 || !Number.isInteger(v)) {
@@ -121,6 +134,15 @@ export default function CreditsTab() {
         return;
       }
       featureCosts[f.id] = v;
+      if (f.adRuns) {
+        const draft = runDrafts[f.id]?.trim() ?? "";
+        const runs = Number(draft);
+        if (draft === "" || !Number.isInteger(runs) || runs < 0 || runs > f.adRuns.max) {
+          setNotice(`${f.label}: 하루 광고 횟수는 0~${f.adRuns.max} 사이의 정수로 입력해 주세요.`);
+          return;
+        }
+        adRunsPerDay[f.id] = runs;
+      }
       if (!f.adLength) continue;
       const { min, max } = f.adLength;
       const ad = Number(adDrafts[f.id]);
@@ -136,7 +158,7 @@ export default function CreditsTab() {
       const res = await fetch("/api/credits/admin", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ featureCosts, adSeconds }),
+        body: JSON.stringify({ featureCosts, adSeconds, adRunsPerDay }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -239,7 +261,8 @@ export default function CreditsTab() {
           길이입니다. 자막은 영상 길이, AI 음성은 자막을 모두 읽는 데 걸리는 예상 시간으로 셉니다. 더
           길면 크레딧으로만 만들고, 이 길이마다 소모 크레딧이 한 번씩 듭니다. 1.0.20부터의 앱이 이
           값을 따릅니다. 1.0.19까지의 앱은 AI 음성을 90초로 알고 있어서, 90초보다 줄이면 그 앱에서는
-          광고를 보고도 음성을 못 만들 수 있습니다. 새 기능은 서버의 CREDIT_FEATURES에 추가하면 여기에 나타납니다.
+          광고를 보고도 음성을 못 만들 수 있습니다. &quot;하루 광고 횟수&quot;는
+          한 사람이 하루에 광고를 보고 만들 수 있는 횟수이고, 0이면 광고로는 만들 수 없습니다. 새 기능은 서버의 CREDIT_FEATURES에 추가하면 여기에 나타납니다.
         </p>
         <table style={ui.table}>
           <thead>
@@ -248,6 +271,7 @@ export default function CreditsTab() {
               <th style={ui.th}>단위</th>
               <th style={ui.th}>소모 크레딧</th>
               <th style={ui.th}>광고 1번 길이(초)</th>
+              <th style={ui.th}>하루 광고 횟수</th>
               <th style={ui.th}>기간 내 사용</th>
               <th style={ui.th}>사용 크레딧</th>
               <th style={ui.th}>환불</th>
@@ -288,6 +312,21 @@ export default function CreditsTab() {
                     </>
                   ) : (
                     <span style={ui.muted}>길이와 무관</span>
+                  )}
+                </td>
+                <td style={ui.td}>
+                  {f.adRuns ? (
+                    <input
+                      type="number"
+                      min={0}
+                      max={f.adRuns.max}
+                      step={1}
+                      value={runDrafts[f.id] ?? ""}
+                      onChange={(e) => setRunDrafts((d) => ({ ...d, [f.id]: e.target.value }))}
+                      style={{ ...ui.input, width: 80 }}
+                    />
+                  ) : (
+                    <span style={ui.muted}>제한 없음</span>
                   )}
                 </td>
                 <td style={ui.td}>{f.uses.toLocaleString()}회</td>

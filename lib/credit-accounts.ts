@@ -190,6 +190,37 @@ export async function recordFreeRun(
   await ledger(row.id, 0, kind, gaveResult ? "done" : "empty");
 }
 
+/** Ledger reason of a run an ad paid for, where a day has only so many. */
+const AD_RUN = "ad_run";
+
+/** Runs of [featureId] this phone paid with an ad since [since]. */
+export async function countAdRuns(
+  deviceKey: string,
+  featureId: string,
+  since: Date,
+): Promise<number> {
+  const counts = await Promise.all(
+    (await deviceChain(deviceKey)).map(async (row) => {
+      const { data, error } = await getSupabaseAdmin()
+        .from("aveditor_credit_ledger")
+        .select("id")
+        .eq("account_id", row.id)
+        .eq("reason", AD_RUN)
+        .eq("ref", featureId)
+        .gte("created_at", since.toISOString());
+      if (error) throw error;
+      return (data ?? []).length;
+    }),
+  );
+  return counts.reduce((sum, n) => sum + n, 0);
+}
+
+export async function recordAdRun(deviceKey: string, featureId: string): Promise<void> {
+  const row =
+    (await findDeviceRow(deviceKey)) ?? (await bootstrapAccount(deviceKey));
+  await ledger(row.id, 0, AD_RUN, featureId);
+}
+
 export async function findAccountByUid(
   firebaseUid: string,
 ): Promise<CreditAccount | null> {

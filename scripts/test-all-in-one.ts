@@ -263,6 +263,39 @@ const total = (shots: { start: number; end: number }[]) =>
   const plain = buildPrompt({ ...request, captions: false, soundWords: false, speech: [], wish: "", length: 180 });
   for (const part of ["captions:", "soundWords:", "요청", "사람이 하는 말"]) assert.ok(!plain.includes(part), part);
 }
+// No length from the app: the AI decides, within what Shorts take.
+{
+  const auto = { ...request, length: null, wish: "", speech: [] };
+  const at = (start: number, end: number) => ({ start: `00:${start}`, end: `00:${end}`, transition: "none" });
+  const made = (shots: object[], opts: AllInOneRequest, wishedSeconds = 0) =>
+    total(readPlan({ theme: "travel", title: "t", shots, wishedSeconds }, opts)!.shots);
+  const secs = (from: number, to: number) => ({
+    start: `0${Math.floor(from / 60)}:${from % 60}`,
+    end: `0${Math.floor(to / 60)}:${to % 60}`,
+    transition: "none",
+  });
+  // What it kept of long footage stays as it is.
+  assert.equal(made([secs(0, 20), secs(30, 45), secs(70, 80)], auto), 45);
+  // Almost nothing kept is a bad answer.
+  assert.ok(made([secs(0, 5)], auto) >= 29);
+  // Room is left for the closing words.
+  const long = { ...auto, seconds: 180, clips: [{ photo: false, start: 0, end: 180 }] };
+  assert.ok(made([secs(0, 90), secs(90, 180)], long) <= 170.1);
+  // Up to a minute everything stays, also when a wish says nothing about it.
+  const short = { ...auto, seconds: 50, clips: [{ photo: false, start: 0, end: 50 }] };
+  assert.equal(made([at(10, 20)], short), 50);
+  assert.ok(made([at(10, 20)], { ...short, wish: "신나게" }) >= 42);
+  // A length in the person's own words is kept to.
+  const wish = { ...auto, wish: "30초로 만들어 줘" };
+  const asked = made([secs(0, 50), secs(64, 118)], wish, 30);
+  assert.ok(asked > 25 && asked < 35, `${asked}`);
+  assert.ok(made([at(10, 20)], { ...short, wish: "15초로" }, 15) < 18);
+  assert.ok(made([secs(0, 90), secs(90, 180)], { ...long, wish: "10분으로" }, 600) <= 170.1);
+  assert.ok(buildPrompt(wish).includes("wishedSeconds:"));
+  for (const opts of [auto, request]) assert.ok(!buildPrompt(opts).includes("wishedSeconds:"));
+  assert.ok(buildPrompt(auto).includes("쇼츠"));
+  assert.ok(buildPrompt(short).includes("빠짐없이"));
+}
 // Every theme has something to join scenes with.
 for (const item of AUTO_CUT_THEME_SEED.items) {
   assert.ok(transitionsOf(item).length > 0, item.id);

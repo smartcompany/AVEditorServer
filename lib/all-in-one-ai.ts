@@ -27,7 +27,7 @@ export const ALL_IN_ONE_FEATURE_ID = "all_in_one";
 /** Server-written event with the cost of each call. */
 export const ALL_IN_ONE_API_EVENT = "all_in_one_api";
 
-/** Lengths offered for the finished video, in seconds. */
+/** Lengths app 1.0.22 offers, in seconds. Later apps send none: the AI decides. */
 export const ALL_IN_ONE_LENGTHS = [30, 60, 180] as const;
 export type AllInOneLength = (typeof ALL_IN_ONE_LENGTHS)[number];
 
@@ -37,6 +37,12 @@ const MIN_SHOT_SECONDS = 1;
 const SHORT_SHOT_SECONDS = 2;
 /** How far the finished video may be from the wanted length. */
 const LENGTH_SLACK = 0.15;
+/** Footage up to this stays whole when the AI decides the length. */
+const WHOLE_SECONDS = 60;
+/** The finished video fits Shorts (3 min), closing words included. */
+const AUTO_MAX_SECONDS = 170;
+/** Less than this of longer footage is a bad answer, not a choice. */
+const AUTO_MIN_SECONDS = 30;
 /** In place of a transition: the same scene goes on. */
 const NO_TRANSITION = "none";
 /** Safety limits only, for a runaway answer. */
@@ -99,7 +105,8 @@ export type AllInOneRequest = {
   /** Moving effects to choose from: free ones only, or saving would ask for an
    * ad. */
   effects: VideoEffectItem[];
-  length: AllInOneLength;
+  /** About how long the finished video gets; null = the AI decides. */
+  length: AllInOneLength | null;
   captions: boolean;
   soundWords: boolean;
   /** Closing words on a background after the last shot. */
@@ -210,12 +217,29 @@ const isWide = (language: string) => ["ko", "ja", "zh"].includes(language);
 /** Two lines of the closing words. */
 const closingLimit = (language: string) => (isWide(language) ? 30 : 60);
 
+/** The length may be in the person's own words. */
+const asksLength = (opts: AllInOneRequest) => opts.length === null && opts.wish !== "";
+
+/** Everything stays, unless the person asks for less. */
+const keepsAll = (opts: AllInOneRequest) => opts.seconds <= (opts.length ?? WHOLE_SECONDS);
+
+function shotsPrompt(opts: AllInOneRequest): string {
+  if (keepsAll(opts)) {
+    return opts.wish
+      ? "shots: 완성된 영상에 남길 구간을 시간 순서대로. 요청에서 빼 달라고 한 부분이 아니면 처음부터 끝까지 전부 남겨줘."
+      : "shots: 영상 전체를 처음부터 끝까지 빠짐없이, 장소나 상황이 바뀌는 곳에서 나눈 구간을 시간 순서대로.";
+  }
+  if (opts.length === null) {
+    return "shots: 완성된 영상에 남길 구간을 시간 순서대로. 쇼츠로 올릴 영상이니 볼 만한 장면만 남기고 비슷하거나 지루한 장면은 빼줘. 처음부터 끝까지 이야기가 이어지게 골라줘.";
+  }
+  return `shots: 완성된 영상에 남길 구간을 시간 순서대로. 남긴 구간을 모두 더해 ${spokenLength(opts.length)} 정도가 되게, 볼 만한 순간을 처음부터 끝까지 고르게 골라줘.`;
+}
+
 /** Short on purpose, like the scene caption prompt: a long list of rules made
  * the captions worse. Limits belong in the code below, not here. */
 export function buildPrompt(opts: AllInOneRequest): string {
   const wide = isWide(opts.language);
   const language = languageLabel(opts.language);
-  const goal = Math.min(opts.length, opts.seconds);
   return [
     "너는 영상 편집 전문가야. 사람이 고른 사진과 영상만 가지고 바로 올릴 수 있는 완성된 영상을 만들어줘.",
     `원본은 원래 영상 파일인데 전송 용량을 줄이기 위해 ${opts.frameSeconds}초 단위로 화면을 넣어 영상을 보낸다.`,
@@ -231,11 +255,12 @@ export function buildPrompt(opts: AllInOneRequest): string {
     "story: 무슨 영상인지 한 문장으로 먼저 정리해줘.",
     `theme: 영상 분위기에 가장 어울리는 것 하나의 id. ${opts.themes.map((t) => `${t.id}(${t.titles.ko}, ${t.musicGenre} 음악, 전환: ${transitionsOf(t).join("·") || NO_TRANSITION})`).join(", ")}`,
     `title: 이 영상을 올릴 때 붙일 제목. 띄어쓰기를 포함해 ${titleLimit(opts.language)}자 이내.`,
-    goal < opts.seconds
-      ? `shots: 완성된 영상에 남길 구간을 시간 순서대로. 남긴 구간을 모두 더해 ${spokenLength(goal)} 정도가 되게, 볼 만한 순간을 처음부터 끝까지 고르게 골라줘.`
-      : opts.wish
-        ? "shots: 완성된 영상에 남길 구간을 시간 순서대로. 요청에서 빼 달라고 한 부분이 아니면 처음부터 끝까지 전부 남겨줘."
-        : "shots: 영상 전체를 처음부터 끝까지 빠짐없이, 장소나 상황이 바뀌는 곳에서 나눈 구간을 시간 순서대로.",
+    ...(asksLength(opts)
+      ? [
+          "wishedSeconds: 만든 사람의 요청에 완성 길이가 있으면 몇 초인지. 없으면 0. 0이 아니면 남긴 구간을 모두 더해 그 길이가 되게 해줘.",
+        ]
+      : []),
+    shotsPrompt(opts),
     "말하는 도중에는 자르지 마.",
     "transition: 장소나 상황이 바뀌는 구간은 고른 theme의 전환 중 그 장면으로 넘어갈 때 가장 어울리는 것, 그대로 이어지는 구간은 none.",
     `전환 설명: ${transitionsOfAll(opts.themes).map((id) => `${id}(${transitionName(id)})`).join(", ")}`,
@@ -286,6 +311,7 @@ function planSchema(opts: AllInOneRequest) {
     story: text,
     theme: { type: "STRING", enum: opts.themes.map((t) => t.id) },
     title: text,
+    ...(asksLength(opts) ? { wishedSeconds: { type: "NUMBER" } } : {}),
     shots: list({ start: text, end: text, transition: { type: "STRING", enum: transitions } }),
     // Words first: with the times first they fall on an even grid.
     ...(opts.captions ? { captions: list({ text, start: text, end: text }) } : {}),
@@ -430,17 +456,17 @@ export function fitLength(
   goal: number,
   clips: SentClip[],
   speech: CaptionCue[],
+  { least = goal * (1 - LENGTH_SLACK), most = goal * (1 + LENGTH_SLACK) } = {},
 ): AllInOneShot[] {
   const speaks = (s: AllInOneShot) => speech.some((c) => c.start < s.end && c.end > s.start);
   let fitted = shots.map((s) => ({ ...s }));
-  const longest = goal * (1 + LENGTH_SLACK);
-  if (lengthOf(fitted) > longest) {
+  if (lengthOf(fitted) > most) {
     const spare = (s: AllInOneShot) =>
       speaks(s) ? 0 : Math.max(0, s.end - s.start - SHORT_SHOT_SECONDS);
     const all = fitted.reduce((sum, s) => sum + spare(s), 0);
     const share = all > 0 ? Math.min(1, (lengthOf(fitted) - goal) / all) : 0;
     fitted = fitted.map((s) => ({ ...s, end: s.end - spare(s) * share }));
-    while (lengthOf(fitted) > longest && fitted.length > 1) {
+    while (lengthOf(fitted) > most && fitted.length > 1) {
       // The one closest to its neighbours is missed least; the first and the
       // last stay, they open and close the video.
       const silent = fitted.slice(1).filter((s) => !speaks(s));
@@ -459,13 +485,12 @@ export function fitLength(
       fitted.splice(i, 1);
     }
     // One long talk is all there is.
-    if (lengthOf(fitted) > longest) fitted[0].end = fitted[0].start + longest;
+    if (lengthOf(fitted) > most) fitted[0].end = fitted[0].start + most;
     return fitted;
   }
-  const enough = goal * (1 - LENGTH_SLACK);
   // First on into what follows, then back into what came before.
   for (const edge of ["end", "start"] as const) {
-    let missing = enough - lengthOf(fitted);
+    let missing = least - lengthOf(fitted);
     // What one shot has no room for, the others take in the next round.
     while (missing > 0.1) {
       const before = missing;
@@ -554,6 +579,30 @@ function readZooms(raw: unknown, seconds: number, shots: AllInOneShot[]): Moveme
   return kept.slice(0, MAX_ZOOMS).map((at) => ({ kind: ZOOM, at, strength: ZOOM_STRENGTH }));
 }
 
+/** The chosen shots at a length that suits: the one wanted in [length] or in
+ * the person's own words, otherwise what the AI kept, within limits. */
+function atLength(
+  picked: AllInOneShot[],
+  wishedSeconds: unknown,
+  opts: AllInOneRequest,
+): AllInOneShot[] {
+  if (keepsAll(opts) && !opts.wish) return wholeFootage(picked, opts.clips);
+  const wished = asksLength(opts) ? Number(wishedSeconds) : 0;
+  if (wished > 0) {
+    const goal = Math.min(wished, opts.seconds, AUTO_MAX_SECONDS);
+    const most = Math.min(goal * (1 + LENGTH_SLACK), AUTO_MAX_SECONDS);
+    return fitLength(picked, goal, opts.clips, opts.speech, { most });
+  }
+  if (opts.length !== null || keepsAll(opts)) {
+    const goal = Math.min(opts.length ?? opts.seconds, opts.seconds);
+    return fitLength(picked, goal, opts.clips, opts.speech);
+  }
+  return fitLength(picked, AUTO_MAX_SECONDS, opts.clips, opts.speech, {
+    least: AUTO_MIN_SECONDS,
+    most: AUTO_MAX_SECONDS,
+  });
+}
+
 function readClosing(raw: unknown, language: string): Closing | null {
   const { text, background } = (raw ?? {}) as Record<string, unknown>;
   const words = cleanLine(text, closingLimit(language) * 1.5);
@@ -570,15 +619,10 @@ export function readPlan(
 ): AllInOnePlan | null {
   const theme = opts.themes.find((t) => t.id === json.theme);
   if (!theme) return null;
-  const goal = Math.min(opts.length, opts.seconds);
   const own = transitionsOf(theme);
   const picked = readShots(json.shots, opts.clips, opts.speech, own);
   if (picked.length === 0) return null;
-  const shots = joinShort(
-    goal >= opts.seconds && !opts.wish
-      ? wholeFootage(picked, opts.clips)
-      : fitLength(picked, goal, opts.clips, opts.speech),
-  );
+  const shots = joinShort(atLength(picked, json.wishedSeconds, opts));
   return {
     theme: theme.id,
     title: cleanLine(json.title, titleLimit(opts.language)),
@@ -610,7 +654,7 @@ export async function planAllInOne(
   });
   const plan = readPlan(json, opts);
   console.log(
-    `[all-in-one] ${usage.model} ${opts.seconds.toFixed(1)}s goal=${opts.length}s clips=${opts.clips.length} speech=${opts.speech.length} lang=${opts.language} theme=${plan?.theme ?? "none"} shots=${plan?.shots.length ?? 0} total=${lengthOf(plan?.shots ?? []).toFixed(1)}s captions=${plan?.captions.length ?? 0} words=${plan?.soundWords.length ?? 0} effects=${plan?.effects.length ?? 0} zooms=${plan?.hits.length ?? 0} closing=${plan?.closing?.background ?? "none"} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
+    `[all-in-one] ${usage.model} ${opts.seconds.toFixed(1)}s goal=${opts.length ?? (json.wishedSeconds || "auto")} clips=${opts.clips.length} speech=${opts.speech.length} lang=${opts.language} theme=${plan?.theme ?? "none"} shots=${plan?.shots.length ?? 0} total=${lengthOf(plan?.shots ?? []).toFixed(1)}s captions=${plan?.captions.length ?? 0} words=${plan?.soundWords.length ?? 0} effects=${plan?.effects.length ?? 0} zooms=${plan?.hits.length ?? 0} closing=${plan?.closing?.background ?? "none"} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );
   if (!plan) throw new CaptionError("upstream_empty", 502);
   return { plan, usage };

@@ -7,6 +7,7 @@ import {
   type PlansConfig,
   CREDIT_FEATURES,
   MIN_AD_SECONDS,
+  defaultAdRuns,
   defaultAdSeconds,
   defaultFeatureCosts,
 } from "@/lib/plans-config";
@@ -91,6 +92,19 @@ function normalizeAdSeconds(raw: unknown): Record<string, number> {
   return out;
 }
 
+/** Known features only, whole runs in range; missing ones get the default. */
+function normalizeAdRuns(raw: unknown): Record<string, number> {
+  const out = defaultAdRuns();
+  if (raw && typeof raw === "object") {
+    for (const f of CREDIT_FEATURES) {
+      const v = Number((raw as Record<string, unknown>)[f.id]);
+      if (!f.adRuns || !Number.isFinite(v)) continue;
+      out[f.id] = Math.min(f.adRuns.max, Math.max(0, Math.floor(v)));
+    }
+  }
+  return out;
+}
+
 /** Ensure all four tiers exist; fill gaps from defaults. */
 export function normalizePlansConfig(raw: PlansConfig): PlansConfig {
   const seed = defaultPlansConfig();
@@ -145,6 +159,7 @@ export function normalizePlansConfig(raw: PlansConfig): PlansConfig {
       ),
       featureCosts: normalizeFeatureCosts(raw.economy?.featureCosts),
       adSeconds: normalizeAdSeconds(raw.economy?.adSeconds),
+      adRunsPerDay: normalizeAdRuns(raw.economy?.adRunsPerDay),
     },
     plans,
   };

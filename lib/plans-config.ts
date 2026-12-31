@@ -52,6 +52,11 @@ export type PlansEconomy = {
    * Edited on the credits tab.
    */
   adSeconds: Record<string, number>;
+  /**
+   * Runs a day an ad pays for, by feature id; 0 = none. Features that are not
+   * in it have no such limit. Edited on the credits tab.
+   */
+  adRunsPerDay: Record<string, number>;
 };
 
 /** Features that can be paid with credits instead of an ad. Add new ones
@@ -64,12 +69,14 @@ export const CREDIT_FEATURES: {
   /** What one ad covers; null when a run has no length to go by. [max] is
    * the longest run there is (captions) or the most that can be set. */
   adSeconds: { of: "영상" | "음성"; default: number; max: number } | null;
+  /** Runs a day an ad pays for; null = as many as ads are watched. */
+  adRuns: { default: number; max: number } | null;
 }[] = [
-  { id: "auto_captions", label: "AI 오디오 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 300, max: 300 } },
-  { id: "scene_captions", label: "AI 장면 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 180, max: 180 } },
-  { id: "auto_cut_ai", label: "AI 자동 컷", unit: "1회", defaultCost: 30, adSeconds: null },
-  { id: "all_in_one", label: "AI 뚝딱", unit: "1회", defaultCost: 10, adSeconds: null },
-  { id: "ai_narration", label: "AI 음성", unit: "1회", defaultCost: 20, adSeconds: { of: "음성", default: 90, max: 3600 } },
+  { id: "auto_captions", label: "AI 오디오 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 300, max: 300 }, adRuns: null },
+  { id: "scene_captions", label: "AI 장면 자막", unit: "1회", defaultCost: 30, adSeconds: { of: "영상", default: 180, max: 180 }, adRuns: null },
+  { id: "auto_cut_ai", label: "AI 자동 컷", unit: "1회", defaultCost: 30, adSeconds: null, adRuns: null },
+  { id: "all_in_one", label: "AI 뚝딱", unit: "1회", defaultCost: 10, adSeconds: null, adRuns: { default: 1, max: 10 } },
+  { id: "ai_narration", label: "AI 음성", unit: "1회", defaultCost: 20, adSeconds: { of: "음성", default: 90, max: 3600 }, adRuns: null },
 ];
 
 export function defaultFeatureCosts(): Record<string, number> {
@@ -82,6 +89,12 @@ export const MIN_AD_SECONDS = 10;
 export function defaultAdSeconds(): Record<string, number> {
   return Object.fromEntries(
     CREDIT_FEATURES.flatMap((f) => (f.adSeconds ? [[f.id, f.adSeconds.default]] : [])),
+  );
+}
+
+export function defaultAdRuns(): Record<string, number> {
+  return Object.fromEntries(
+    CREDIT_FEATURES.flatMap((f) => (f.adRuns ? [[f.id, f.adRuns.default]] : [])),
   );
 }
 
@@ -111,6 +124,7 @@ export function defaultPlansConfig(): PlansConfig {
       adRewardCredits: 25,
       featureCosts: defaultFeatureCosts(),
       adSeconds: defaultAdSeconds(),
+      adRunsPerDay: defaultAdRuns(),
     },
     plans: [
       {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { adRunsAnswer } from "@/lib/ad-runs";
 import {
   type FreeRunKind,
   bootstrapAccount,
@@ -18,10 +19,11 @@ function json(data: unknown, status = 200) {
 }
 
 /**
- * POST /api/credits/bootstrap { deviceKey, phoneId? }
+ * POST /api/credits/bootstrap { deviceKey, phoneId?, utcOffset? }
  *
  * `phoneId`: the Android phone's own id, sent by installs that still have a
  * random `deviceKey`, so the account is found again after a new install.
+ * `utcOffset`: minutes its clock is ahead of UTC, for what ads pay for today.
  */
 export async function POST(request: NextRequest) {
   if (!hasSupabaseConfig()) {
@@ -31,6 +33,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       deviceKey?: string;
       phoneId?: string;
+      utcOffset?: number;
     };
     const deviceKey = body.deviceKey?.trim();
     if (!deviceKey) return json({ error: "deviceKey_required" }, 400);
@@ -50,15 +53,17 @@ export async function POST(request: NextRequest) {
         console.error(`[credits bootstrap] ${kind}:`, e);
         return false;
       });
-    const [freeCaptionsUsed, freeAutoCutUsed, freeAllInOneUsed] = await Promise.all([
+    const [freeCaptionsUsed, freeAutoCutUsed, freeAllInOneUsed, adRuns] = await Promise.all([
       used("free_captions"),
       used("free_auto_cut"),
       used("free_all_in_one"),
+      adRunsAnswer(deviceKey, plansConfig, body.utcOffset),
     ]);
     return json({
       freeCaptionsUsed,
       freeAutoCutUsed,
       freeAllInOneUsed,
+      ...adRuns,
       balance: account.balance,
       planTier: account.plan_tier,
       economy: costMap(plansConfig),

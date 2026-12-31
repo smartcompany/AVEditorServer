@@ -58,6 +58,7 @@ export async function PUT(request: Request) {
         ...body.economy,
         featureCosts: current.economy.featureCosts,
         adSeconds: current.economy.adSeconds,
+        adRunsPerDay: current.economy.adRunsPerDay,
       },
       version: Math.max(1, Math.floor(Number(body.version) || 1) + 1),
     };

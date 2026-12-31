@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { noteAdRun, refuseUsedAdRun } from "@/lib/ad-runs";
 import {
   ALL_IN_ONE_API_EVENT,
   ALL_IN_ONE_FEATURE_ID,
@@ -35,8 +36,7 @@ export const maxDuration = 60;
 
 /** Vercel itself stops at 4.5 MB; the video in it is a third smaller. */
 const MAX_BODY_BYTES = 4.4 * 1024 * 1024;
-/** There is no ad for this one: one would not pay for the run. */
-const PAYMENTS = new Set(["credits", "free", "pass"]);
+const PAYMENTS = new Set(["credits", "free", "pass", "ad"]);
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
@@ -56,11 +56,13 @@ async function freeEffects(): Promise<VideoEffectItem[]> {
  * POST /api/captions/all-in-one — everything a finished video needs, from the
  * picked files alone.
  *
- * Headers: `x-app-key`, `x-pay` (`credits`, `free` or `pass`; no ads).
+ * Headers: `x-app-key`, `x-pay` (`credits`, `free`, `pass` or `ad`: only
+ * so many a day, by the phone's clock in `x-utc-offset`, minutes).
  * JSON body: `{ video, seconds, frameSeconds, language, clips, themes,
  * length, speech, captions, soundWords, closing, wish }` — `video` is the small silent
  * mp4 (≤ 3 min) as base64, `clips` as on /auto-cut (`v12.4,p4`), `themes` the
- * ids the app has, `length` 30, 60 or 180 seconds, `speech` what
+ * ids the app has, `length` 30, 60 or 180 seconds or left out (the AI decides,
+ * under 3 min), `speech` what
  * /transcribe heard (`x-pay: run`), in seconds of that video.
  * Returns `{ theme, title, titlePack, soundPack, font, shots, captions,
  * soundWords, effects, hits, closing, narrationToken }`, times in seconds of the video.
@@ -85,13 +87,16 @@ export async function POST(request: Request) {
   const frameSeconds = Number(body.frameSeconds);
   const language = typeof body.language === "string" ? body.language : null;
   const clips = readClips(typeof body.clips === "string" ? body.clips : null, seconds);
-  const length = ALL_IN_ONE_LENGTHS.find((l): l is AllInOneLength => l === body.length);
+  const length =
+    body.length === undefined
+      ? null
+      : ALL_IN_ONE_LENGTHS.find((l): l is AllInOneLength => l === body.length);
   const video = Buffer.from(typeof body.video === "string" ? body.video : "", "base64");
   if (
     !isSceneLanguage(language) ||
     !isSceneFrameSeconds(frameSeconds) ||
     !clips ||
-    !length ||
+    length === undefined ||
     video.length === 0
   ) {
     return fail("bad_options", 400);
@@ -109,6 +114,8 @@ export async function POST(request: Request) {
 
   const refused = await refuseUsedFreeRun(request, "free_all_in_one");
   if (refused) return refused;
+  const usedUp = await refuseUsedAdRun(request, ALL_IN_ONE_FEATURE_ID);
+  if (usedUp) return usedUp;
   const charge = await chargeCredits(request, ALL_IN_ONE_FEATURE_ID, 1);
   if (charge instanceof NextResponse) return charge;
 
@@ -128,6 +135,7 @@ export async function POST(request: Request) {
       wish: readSceneFocus(typeof body.wish === "string" ? body.wish : null),
     });
     await noteFreeRun(request, "free_all_in_one", true);
+    await noteAdRun(request, ALL_IN_ONE_FEATURE_ID);
     await recordUsage(request, ALL_IN_ONE_API_EVENT, ALL_IN_ONE_FEATURE_ID, {
       ...usage,
       seconds,

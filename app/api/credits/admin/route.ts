@@ -99,6 +99,9 @@ export async function GET(request: Request) {
               max: f.adSeconds.max,
             }
           : null,
+        adRuns: f.adRuns
+          ? { perDay: config.economy.adRunsPerDay[f.id], max: f.adRuns.max }
+          : null,
         ...(byFeature.get(f.id) ?? { uses: 0, spent: 0, refunded: 0 }),
       })),
       economy: {
@@ -122,7 +125,7 @@ export async function GET(request: Request) {
 }
 
 /** PUT { featureCosts: { auto_captions: 30, … }, adSeconds: { ai_narration:
- * 90, … } } — saves only these two. */
+ * 90, … }, adRunsPerDay: { all_in_one: 1 } } — saves only these. */
 export async function PUT(request: Request) {
   if (!(await authorizeDashboard(request))) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -130,6 +133,7 @@ export async function PUT(request: Request) {
   let body: {
     featureCosts?: Record<string, unknown>;
     adSeconds?: Record<string, unknown>;
+    adRunsPerDay?: Record<string, unknown>;
   };
   try {
     body = await request.json();
@@ -138,6 +142,7 @@ export async function PUT(request: Request) {
   }
   const incoming = body.featureCosts ?? {};
   const incomingAd = body.adSeconds ?? {};
+  const incomingRuns = body.adRunsPerDay ?? {};
   try {
     const current = await getPlansConfig();
     const featureCosts = { ...current.economy.featureCosts };
@@ -164,15 +169,28 @@ export async function PUT(request: Request) {
       }
       adSeconds[f.id] = v;
     }
+    const adRunsPerDay = { ...current.economy.adRunsPerDay };
+    for (const f of CREDIT_FEATURES) {
+      if (!f.adRuns || !(f.id in incomingRuns)) continue;
+      const v = Number(incomingRuns[f.id]);
+      if (!Number.isInteger(v) || v < 0 || v > f.adRuns.max) {
+        return Response.json(
+          { error: "invalid_ad_runs", feature: f.id },
+          { status: 400 },
+        );
+      }
+      adRunsPerDay[f.id] = v;
+    }
     const saved = await putPlansConfig({
       ...current,
-      economy: { ...current.economy, featureCosts, adSeconds },
+      economy: { ...current.economy, featureCosts, adSeconds, adRunsPerDay },
       version: current.version + 1,
     });
     return Response.json(
       {
         featureCosts: saved.economy.featureCosts,
         adSeconds: saved.economy.adSeconds,
+        adRunsPerDay: saved.economy.adRunsPerDay,
         version: saved.version,
       },
       { headers: { "Cache-Control": "no-store" } },
