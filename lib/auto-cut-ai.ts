@@ -95,7 +95,7 @@ const TEXT_LOOKS: Record<string, { titlePack: string; font: string }> = {
 /** For themes added on the dashboard. */
 const PLAIN_LOOK = { titlePack: "effect_soft_shadow", font: "jua" };
 /** The fonts have Hangul and Latin letters only. */
-const FONT_LANGUAGES = ["ko", "en"];
+export const FONT_LANGUAGES = ["ko", "en"];
 
 /** [font] is null where the app's own font is needed for its letters. */
 export function textLookOf(themeId: string, language: string): TextLook {

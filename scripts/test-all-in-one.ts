@@ -20,6 +20,7 @@ import { VIDEO_EFFECTS } from "@/lib/video-effects";
 import { BACKGROUND_SEED_ITEMS } from "@/lib/backgrounds";
 import { PREMIUM_TRANSITION_IDS, TRANSITION_CATALOG } from "@/lib/transitions";
 import { issueRunToken, issueTextsToken, verifyRunToken } from "@/lib/narration";
+import { soundLooksOf } from "@/lib/sound-words";
 
 process.env.GEMINI_API_KEY = "test";
 
@@ -157,7 +158,7 @@ const total = (shots: { start: number; end: number }[]) =>
         { text: "드디어 도착!", start: "00:05.0", end: "00:08.0" },
         { text: "바다가 보여요", start: "01:05.0", end: "01:08.0" },
       ],
-      soundWords: [{ text: "철썩", at: "01:06.0", side: "left" }, { text: "", at: "00:01.0" }],
+      soundWords: [{ text: "철썩", at: "01:06.0", side: "left", feel: "loud" }, { text: "", at: "00:01.0" }],
     },
     request,
   )!;
@@ -165,7 +166,21 @@ const total = (shots: { start: number; end: number }[]) =>
   assert.equal(plan.title, "제주에서 보낸 하루");
   assert.deepEqual(plan.captions.map((c) => [c.text, c.start]), [["드디어 도착!", 1], ["바다가 보여요", 65]]);
   assert.ok(plan.captions[0].end < 5);
-  assert.deepEqual(plan.soundWords, [{ text: "철썩", at: 66, side: "left" }]);
+  assert.deepEqual(
+    plan.soundWords.map(({ look, ...word }) => [word, look.pack, look.font]),
+    [[{ text: "철썩", at: 66, side: "left" }, "effect_retro", "blackHanSans"]],
+  );
+  const looks = soundLooksOf(["loud", "loud", "calm", "loud", "nonsense", undefined], "ko", 0);
+  assert.deepEqual(looks.map((l) => l.pack), [
+    "effect_retro",
+    "effect_outline",
+    "effect_minimal",
+    "effect_sunset",
+    "effect_bubblegum",
+    "effect_sticker",
+  ]);
+  for (const [i, look] of looks.entries()) assert.notEqual(look.y, looks[i + 1]?.y);
+  assert.ok(soundLooksOf(["loud"], "ja", 7).every((l) => !("font" in l)));
   assert.equal(readPlan({ theme: "nope", shots: [] }, request), null);
 }
 // Shots over in a blink join their neighbour, unless something is between.
@@ -257,7 +272,7 @@ const total = (shots: { start: number; end: number }[]) =>
 // Only what was asked for is in the prompt.
 {
   const prompt = buildPrompt(request);
-  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "slowpush(천천히 밀기)", "bokeh(빛망울)", "zooms:", "00:00.0-01:00.0", "30초"]) {
+  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "loud(크고 강한 소리)", "slowpush(천천히 밀기)", "bokeh(빛망울)", "zooms:", "00:00.0-01:00.0", "30초"]) {
     assert.ok(prompt.includes(part), part);
   }
   const plain = buildPrompt({ ...request, captions: false, soundWords: false, speech: [], wish: "", length: 180 });

@@ -20,6 +20,7 @@ import {
   spokenLength,
   timeCues,
 } from "@/lib/scene-captions";
+import { SOUND_FEELS, type SoundWordLook, soundLooksOf } from "@/lib/sound-words";
 import { PREMIUM_TRANSITION_IDS, TRANSITION_CATALOG } from "@/lib/transitions";
 import type { VideoEffectItem } from "@/lib/video-effects";
 
@@ -127,7 +128,12 @@ export type AllInOneShot = {
   transition: string | null;
 };
 
-export type SoundWord = { text: string; at: number; side: "left" | "right" };
+export type SoundWord = {
+  text: string;
+  at: number;
+  side: "left" | "right";
+  look: SoundWordLook;
+};
 
 /** A moving effect (lib/video-effects.ts) over a stretch of the video. */
 export type EffectSpan = { effect: string; start: number; end: number };
@@ -160,7 +166,8 @@ export type AllInOnePlan = {
   closing: Closing | null;
 };
 
-/** Free text effect for the sound words (id in the text pack catalog). */
+/** Free text effect for the sound words in apps up to 1.0.22+21, which know no
+ * [SoundWord.look]. */
 const SOUND_PACK = "effect_bubblegum";
 
 /** What is said, read from the request; broken lines are left out. */
@@ -280,6 +287,7 @@ export function buildPrompt(opts: AllInOneRequest): string {
     ...(opts.soundWords
       ? [
           "soundWords: 화면에서 소리나 움직임이 느껴지는 순간에 튀어나오는 짧은 의성어·의태어. 정말 어울리는 순간에만 넣고, at은 그 순간의 시간, side는 화면에서 중요한 것을 가리지 않는 쪽(left 또는 right).",
+          `feel은 그 말의 느낌: ${Object.entries(SOUND_FEELS).map(([id, { ko }]) => `${id}(${ko})`).join(", ")}`,
         ]
       : []),
     ...(opts.closing
@@ -316,7 +324,14 @@ function planSchema(opts: AllInOneRequest) {
     // Words first: with the times first they fall on an even grid.
     ...(opts.captions ? { captions: list({ text, start: text, end: text }) } : {}),
     ...(opts.soundWords
-      ? { soundWords: list({ text, at: text, side: { type: "STRING", enum: ["left", "right"] } }) }
+      ? {
+          soundWords: list({
+            text,
+            at: text,
+            side: { type: "STRING", enum: ["left", "right"] },
+            feel: { type: "STRING", enum: Object.keys(SOUND_FEELS) },
+          }),
+        }
       : {}),
     ...(opts.effects.length > 0
       ? {
@@ -530,15 +545,17 @@ function readCaptions(raw: unknown, seconds: number): CaptionCue[] {
 
 function readSoundWords(raw: unknown, seconds: number, language: string): SoundWord[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as Record<string, unknown>[])
-    .flatMap((w): SoundWord[] => {
+  const words = (raw as Record<string, unknown>[])
+    .flatMap((w) => {
       const text = cleanLine(w?.text, titleLimit(language));
       const at = clockSeconds(w?.at);
       if (!text || !(at < seconds)) return [];
-      return [{ text, at, side: w.side === "left" ? "left" : "right" }];
+      return [{ text, at, side: w.side === "left" ? "left" as const : "right" as const, feel: w.feel }];
     })
     .sort((a, b) => a.at - b.at)
     .slice(0, MAX_SOUND_WORDS);
+  const looks = soundLooksOf(words.map((w) => w.feel), language, Math.floor(words[0]?.at ?? 0));
+  return words.map(({ text, at, side }, i) => ({ text, at, side, look: looks[i] }));
 }
 
 /** Effects one after another, each an accent and not a layer over it all. */
