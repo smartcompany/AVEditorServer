@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <SiteShell>
       <h1 style={s.h1}>{SITE.appName} Privacy Policy</h1>
-      <p style={s.muted}>Effective {SITE.policyDate}</p>
+      <p style={s.muted}>Effective {SITE.privacyDate}</p>
 
       <Section title="1. Overview">
         <p>
@@ -36,7 +36,7 @@ export default function PrivacyPage() {
         </p>
         <p>
           You can delete your app account in Settings → Delete account. That
-          removes account-linked server data described in section 14. Store
+          removes account-linked server data described in section 15. Store
           subscriptions are managed separately in your App Store or Google Play
           account and are not canceled automatically when you delete the app
           account.
@@ -281,7 +281,35 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="14. Retention and deletion">
+      <Section title="14. AI Magic Edit and AI voice">
+        <p>
+          When you use AI Magic Edit, the app makes small, low-resolution
+          pictures of the videos and photos you picked, without location data,
+          and sends them to our server together with any request you typed. If
+          your videos have sound, the app also sends their audio to turn speech
+          into text. Our server passes this to Google&apos;s Gemini API to choose
+          scenes and to write the title and captions, which may name a
+          recognizable place shown in the video. The pictures may show people if
+          they appear in your videos; we do not use them to identify anyone.
+        </p>
+        <p>
+          When you add AI narration, or have a text read aloud in an AI voice,
+          the app sends the text to be read and the voice you chose to our
+          server, which passes them to Google&apos;s Gemini API to make the
+          speech. The voices are synthetic; we do not copy your voice.
+        </p>
+        <p>
+          We do not store the pictures, the sound, the texts or the generated
+          speech on our server. The finished video is made on your device. Google
+          processes the requests as our service provider under the{" "}
+          <a href="https://ai.google.dev/gemini-api/terms">
+            Gemini API Additional Terms of Service
+          </a>
+          . Nothing is sent unless you start these features.
+        </p>
+      </Section>
+
+      <Section title="15. Retention and deletion">
         <p>
           Videos and projects remain on your device and are removed when you delete
           them in the app or uninstall the app. YouTube OAuth tokens for upload are
@@ -299,14 +327,14 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="15. Children">
+      <Section title="16. Children">
         <p>
           The app is not directed at children under 13, and we do not knowingly
           collect personal information from children.
         </p>
       </Section>
 
-      <Section title="16. Changes and contact">
+      <Section title="17. Changes and contact">
         <p>
           If this {SITE.appName} Privacy Policy changes, we will post the update on this page and revise
           the effective date. Contact: {contact}

@@ -272,7 +272,7 @@ const total = (shots: { start: number; end: number }[]) =>
 // Only what was asked for is in the prompt.
 {
   const prompt = buildPrompt(request);
-  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "soundWords:", "loud(크고 강한 소리)", "slowpush(천천히 밀기)", "bokeh(빛망울)", "zooms:", "00:00.0-01:00.0", "30초"]) {
+  for (const part of ["여기 진짜 좋다", "음식 위주로", "captions:", "확실하지 않으면 이름을 쓰지 마", "soundWords:", "loud(크고 강한 소리)", "slowpush(천천히 밀기)", "bokeh(빛망울)", "zooms:", "00:00.0-01:00.0", "30초"]) {
     assert.ok(prompt.includes(part), part);
   }
   const plain = buildPrompt({ ...request, captions: false, soundWords: false, speech: [], wish: "", length: 180 });

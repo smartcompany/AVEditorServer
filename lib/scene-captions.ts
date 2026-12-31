@@ -141,6 +141,10 @@ function readSceneCues(raw: unknown, seconds: number): CaptionCue[] {
   );
 }
 
+/** Shared with the all-in-one prompt. */
+export const PLACE_LINE =
+  "화면에 나온 곳이 어디인지 확실히 알 수 있으면 자막에 그 이름을 자연스럽게 넣어줘. 확실하지 않으면 이름을 쓰지 마.";
+
 /** Short on purpose (the user's own words): a long list of rules made the
  * captions worse. Limits belong in the code below, not here. */
 function buildPrompt(opts: {
@@ -161,6 +165,7 @@ function buildPrompt(opts: {
     "장면이 바뀌는 순간에는 반드시 그 장면의 새 자막이 시작되게 해줘.",
     "같은 장면이 이어지는 동안에도 말이 오래 끊기지 않게 자막을 계속 이어줘.",
     "오디오 트랙이 있으면 오디오 트랙도 참고해서 판단해줘.",
+    PLACE_LINE,
     `자막 하나는 띄어쓰기를 포함해 ${maxChars}자 이내로 짧게 쓰고, 긴 문장은 여러 자막으로 나눠줘.`,
     "자막에는 시작 시간과 끝나는 시간을 표시해줘.",
     `말투: ${TONES[opts.tone]}`,

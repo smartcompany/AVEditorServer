@@ -15,6 +15,7 @@ import {
   clockSeconds,
   dropRepeats,
   languageLabel,
+  PLACE_LINE,
   SCENE_MODEL,
   type SceneFrameSeconds,
   spokenLength,
@@ -281,6 +282,7 @@ export function buildPrompt(opts: AllInOneRequest): string {
       ? [
           "captions: 남긴 구간에 들어갈 나레이션에 해당하는 자막. 장면이 바뀔 때마다 그 장면에 맞는 이야기를 하고, 처음부터 끝까지 나레이션이 자연스럽게 이어지게 해줘. 첫 자막은 보는 사람이 뒷이야기가 궁금해지는 말로 시작해줘.",
           `자막 하나는 띄어쓰기를 포함해 ${wide ? 22 : 48}자 이내로 짧게 쓰고, 긴 문장은 여러 자막으로 나눠줘. 말투는 영상 분위기에 맞게 하나로 정해줘.`,
+          PLACE_LINE,
           ...(opts.speech.length > 0 ? ["사람이 말하는 동안에는 자막을 넣지 마."] : []),
         ]
       : []),
