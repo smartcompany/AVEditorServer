@@ -62,6 +62,7 @@ export function buildPrompt(language: string | null, talkOnly = false): string {
     ...(talkOnly
       ? [
           "For each cue set kind: talk when the person filming or being filmed says it clearly, also over music; background for passers-by, a crowd, announcements, TV or radio; song for sung words, such as the lyrics of a song that is played or performed; unclear when it may be noise or you can't make out the words for certain. Never guess words from noise.",
+          "For each cue set lang: the ISO 639-1 code of the language it is said in (zh for any Chinese). A sentence with a few foreign words in it has the language of the sentence.",
         ]
       : []),
   ].join(" ");
@@ -79,18 +80,29 @@ const responseSchema = (talkOnly: boolean) => ({
           start: { type: "NUMBER" },
           end: { type: "NUMBER" },
           text: { type: "STRING" },
-          ...(talkOnly ? { kind: { type: "STRING", enum: CUE_KINDS } } : {}),
+          ...(talkOnly
+            ? { kind: { type: "STRING", enum: CUE_KINDS }, lang: { type: "STRING" } }
+            : {}),
         },
-        required: ["start", "end", "text", ...(talkOnly ? ["kind"] : [])],
+        required: ["start", "end", "text", ...(talkOnly ? ["kind", "lang"] : [])],
       },
     },
   },
   required: ["cues"],
 });
 
-/** [raw] cues without songs, voices around and what was not understood. */
-export function spokenOnly(raw: unknown): unknown {
-  return Array.isArray(raw) ? raw.filter((cue) => cue?.kind === "talk") : raw;
+/** [raw] cues without songs, voices around and what was not understood.
+ * [keep] = the user's own languages; what is said in others is left out too.
+ * Empty (older apps don't say) keeps every language. */
+export function spokenOnly(raw: unknown, keep: string[]): unknown {
+  if (!Array.isArray(raw)) return raw;
+  return raw.filter(
+    (cue) =>
+      cue?.kind === "talk" &&
+      (keep.length === 0 ||
+        (typeof cue.lang === "string" &&
+          keep.includes(cue.lang.toLowerCase().split(/[-_]/)[0]))),
+  );
 }
 
 /** Reads `[{start, end, text}]` from a model answer: drops broken rows, keeps
@@ -118,6 +130,8 @@ export async function transcribeAudio(opts: {
   language: string | null;
   /** Leaves out songs, voices in the background and unclear words. */
   talkOnly: boolean;
+  /** With [talkOnly]: the languages to keep, empty = all. */
+  keepLanguages: string[];
 }): Promise<{
   language: string | null;
   cues: CaptionCue[];
@@ -134,11 +148,11 @@ export async function transcribeAudio(opts: {
     temperature: 0,
     // Fast speech takes up to ~65 tokens a second. Music and noise can make
     // the model repeat one line until the time is up.
-    maxOutputTokens: Math.round(1_000 + opts.seconds * 80),
+    maxOutputTokens: Math.round(1_000 + opts.seconds * (opts.talkOnly ? 100 : 80)),
     firstTryMs: Math.round(15_000 + opts.seconds * 150),
   });
   const all = parseCues(json.cues, opts.seconds);
-  const cues = opts.talkOnly ? parseCues(spokenOnly(json.cues), opts.seconds) : all;
+  const cues = opts.talkOnly ? parseCues(spokenOnly(json.cues, opts.keepLanguages), opts.seconds) : all;
   console.log(
     `[captions] ${model} ${opts.seconds.toFixed(1)}s lang=${opts.language ?? "auto"} cues=${cues.length} left_out=${all.length - cues.length} in=${usage.inputTokens} out=${usage.outputTokens} usd=${usage.costUsd.toFixed(5)}`,
   );

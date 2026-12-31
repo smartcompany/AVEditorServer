@@ -88,14 +88,16 @@ const total = (shots: { start: number; end: number }[]) =>
 // Only clear talk is left, and only this feature asks for the kind.
 {
   const cues = [
-    { start: 1, end: 2, text: "안녕", kind: "talk" },
+    { start: 1, end: 2, text: "안녕", kind: "talk", lang: "ko" },
     { start: 3, end: 4, text: "sadece aşk", kind: "song" },
     { start: 4, end: 5, text: "buongiorno", kind: "background" },
-    { start: 5, end: 6, text: "또 봐", kind: "talk" },
+    { start: 5, end: 6, text: "또 봐", kind: "talk", lang: "ko-KR" },
+    { start: 8, end: 9, text: "see you", kind: "talk", lang: "en" },
     { start: 6, end: 7, text: "شكرا", kind: "unclear" },
   ];
-  assert.deepEqual(parseCues(spokenOnly(cues), 10).map((c) => c.text), ["안녕", "또 봐"]);
-  assert.deepEqual(parseCues(spokenOnly(null), 10), []);
+  assert.deepEqual(parseCues(spokenOnly(cues, ["ko"]), 10).map((c) => c.text), ["안녕", "또 봐"]);
+  assert.deepEqual(parseCues(spokenOnly(cues, []), 10).map((c) => c.text), ["안녕", "또 봐", "see you"]);
+  assert.deepEqual(parseCues(spokenOnly(null, ["ko"]), 10), []);
   assert.ok(buildCaptionPrompt(null, true).includes("set kind"));
   assert.ok(!buildCaptionPrompt("ko").includes("set kind"));
 }

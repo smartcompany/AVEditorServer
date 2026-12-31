@@ -7,6 +7,7 @@ import {
   transcribeAudio,
 } from "@/lib/captions";
 import {
+  knownLanguages,
   captionUnits,
   chargeCredits,
   noteFreeRun,
@@ -29,7 +30,9 @@ const ALLOWED_TYPES = new Set(["audio/mp4", "audio/m4a", "audio/aac"]);
  * POST /api/captions/transcribe — auto captions for the app.
  *
  * Headers: `x-app-key` (CAPTIONS_APP_KEY), `x-audio-seconds` (audio length),
- * `Content-Type: audio/mp4`. Query: `lang` (`ko`, `en`, … or omitted = auto).
+ * `Content-Type: audio/mp4`. Query: `lang` (`ko`, `en`, … or omitted = auto),
+ * `keep` (`ko,en`, for `x-pay: run`: what is said in other languages is left out;
+ * older apps don't send it, see [knownLanguages]).
  * Body: the audio bytes (≤ 5 min). Returns `{ language, cues: [{start, end,
  * text}] }` with times in seconds from the start of the audio.
  *
@@ -56,9 +59,13 @@ export async function POST(request: Request) {
   });
   if (input instanceof NextResponse) return input;
   const { media, seconds } = input;
-  const langParam = new URL(request.url).searchParams.get("lang");
+  const query = new URL(request.url).searchParams;
+  const langParam = query.get("lang");
   const language =
     langParam && /^[a-z]{2}$/.test(langParam) ? langParam : null;
+  // Someone who captions a song wants its words; a finished video does not,
+  // nor those of passers-by.
+  const talkOnly = request.headers.get("x-pay") === "run";
 
   const refused = await refuseUsedFreeRun(request, "free_captions");
   if (refused) return refused;
@@ -67,15 +74,20 @@ export async function POST(request: Request) {
   const charge = await chargeCredits(request, FEATURE_ID, units);
   if (charge instanceof NextResponse) return charge;
 
+  const sent = (query.get("keep") ?? "")
+    .split(",")
+    .filter((code) => /^[a-z]{2}$/.test(code));
+  const keepLanguages =
+    talkOnly && sent.length === 0 ? await knownLanguages(request) : sent;
+
   try {
     const result = await transcribeAudio({
       audio: media,
       mimeType: "audio/mp4",
       seconds,
       language,
-      // Someone who captions a song wants its words; a finished video does not,
-      // nor those of passers-by.
-      talkOnly: request.headers.get("x-pay") === "run",
+      talkOnly,
+      keepLanguages,
     });
     // No speech found: older apps get the credits back; newer ones
     // (`x-no-speech: pass`) give the user a free run instead.

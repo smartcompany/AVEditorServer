@@ -2,6 +2,7 @@
  * charge / refund and the usage row for the dashboard. */
 import { NextResponse } from "next/server";
 
+import { ALL_IN_ONE_API_EVENT } from "@/lib/all-in-one-ai";
 import { EVENTS_TABLE } from "@/lib/analytics";
 import { isValidAppKey } from "@/lib/captions";
 import {
@@ -15,6 +16,9 @@ import { featureCost } from "@/lib/credits";
 import type { CaptionUsage } from "@/lib/gemini";
 import { getPlansConfig } from "@/lib/plans-config-store";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
+
+/** Languages the app is translated into. */
+const APP_LANGUAGES = new Set(["ko", "en", "ja", "zh"]);
 
 const INSTALL_ID = /^[A-Za-z0-9-]{8,64}$/;
 
@@ -255,5 +259,37 @@ export async function recordUsage(
     if (error) console.error("[captions] usage insert failed:", error.message);
   } catch (e) {
     console.error("[captions] usage insert failed:", e);
+  }
+}
+
+/** The languages of the app and the phone, for app versions that don't send
+ * them with the sound: told when the app was first opened and by earlier AI
+ * runs. Empty = not known. */
+export async function knownLanguages(request: Request): Promise<string[]> {
+  const id = request.headers.get("x-install-id") ?? "";
+  if (!hasSupabaseConfig() || !INSTALL_ID.test(id)) return [];
+  const latest = async (event: string, prop: string): Promise<string | null> => {
+    const { data, error } = await getSupabaseAdmin()
+      .from(EVENTS_TABLE)
+      .select("props")
+      .eq("install_id", id)
+      .eq("event", event)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (error) throw new Error(error.message);
+    const code = data?.[0]?.props?.[prop];
+    return typeof code === "string" && /^[a-z]{2}$/.test(code) ? code : null;
+  };
+  try {
+    const [phone, app] = await Promise.all([
+      latest("first_open", "lang"),
+      latest(ALL_IN_ONE_API_EVENT, "language"),
+    ]);
+    // The app speaks English on a phone in a language it does not have.
+    const shown = app ?? (phone && !APP_LANGUAGES.has(phone) ? "en" : null);
+    return [...new Set([phone, shown].filter((code) => code !== null))];
+  } catch (e) {
+    console.error("[captions] languages not read:", e);
+    return [];
   }
 }
