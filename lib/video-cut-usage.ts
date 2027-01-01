@@ -38,7 +38,6 @@ export type VideoCutUsage = {
 
 type Device = {
   platform: string | null;
-  installer: unknown;
   fresh: boolean;
   steps: Set<StepKey>;
   kinds: Set<KindKey>;
@@ -49,7 +48,7 @@ type Device = {
 const dayIndex = (iso: string) => Math.floor(Date.parse(iso) / 86_400_000);
 
 /** [rows] oldest first. */
-export function buildVideoCutUsage(rows: EventRow[], opts: { storeOnly?: boolean } = {}): VideoCutUsage {
+export function buildVideoCutUsage(rows: EventRow[]): VideoCutUsage {
   const devices = new Map<string, Device>();
   for (const row of rows) {
     const p = row.props ?? {};
@@ -57,7 +56,6 @@ export function buildVideoCutUsage(rows: EventRow[], opts: { storeOnly?: boolean
     if (!d) {
       d = {
         platform: row.platform,
-        installer: null,
         fresh: false,
         steps: new Set(),
         kinds: new Set(),
@@ -70,10 +68,6 @@ export function buildVideoCutUsage(rows: EventRow[], opts: { storeOnly?: boolean
     switch (row.event) {
       case "first_open":
         d.fresh = true;
-        d.installer = p.installer;
-        break;
-      case "app_open":
-        d.installer = p.installer;
         break;
       case "editor_open":
       case "editor_loaded":
@@ -104,10 +98,7 @@ export function buildVideoCutUsage(rows: EventRow[], opts: { storeOnly?: boolean
     }
   }
 
-  const users = [...devices.values()].filter(
-    (d) =>
-      d.steps.has("opened") && (!opts.storeOnly || d.installer === "app_store" || d.installer === "play"),
-  );
+  const users = [...devices.values()].filter((d) => d.steps.has("opened"));
   const stepsOf = (group: Device[]) =>
     Object.fromEntries(
       VIDEO_CUT_STEPS.map((s) => [s.key, group.filter((d) => d.steps.has(s.key)).length]),

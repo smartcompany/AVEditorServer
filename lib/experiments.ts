@@ -1,5 +1,5 @@
 import { MIN_PEOPLE } from "@/lib/experiment-rules";
-import { fetchEvents, type EventRow } from "@/lib/retention";
+import { fetchEvents, isStoreInstaller, type EventRow } from "@/lib/retention";
 import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
 
 /**
@@ -195,7 +195,7 @@ export function buildResult(
         row.event === "ab_exposure" &&
         p.test === experiment.id &&
         p.run === run.number &&
-        (p.installer === "app_store" || p.installer === "play") &&
+        isStoreInstaller(p.installer) &&
         at <= end;
       if (counts) {
         devices.set(row.install_id, {

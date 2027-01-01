@@ -1,5 +1,5 @@
 import { authorizeDashboard } from "@/lib/dashboard-auth";
-import { fetchEvents, resolveBaseline } from "@/lib/retention";
+import { fetchEvents, platformParam, resolveBaseline } from "@/lib/retention";
 import { hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -20,8 +20,7 @@ export async function GET(request: Request) {
   }
   const url = new URL(request.url);
   const days = Math.min(180, Math.max(1, Number(url.searchParams.get("days")) || 30));
-  const p = url.searchParams.get("platform");
-  const platform = p === "ios" || p === "android" ? p : null;
+  const platform = platformParam(url);
   // With a saved "기준일" the export is everything since that date (days is
   // ignored); without one, the last `days` days. `?from=none` skips it.
   const { baseline, from } = await resolveBaseline(url);
@@ -41,7 +40,7 @@ export async function GET(request: Request) {
     return new Response(body, {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Content-Disposition": `attachment; filename="easyclip-events-${stamp}-${from ? `from-${from}` : `${days}d`}.json"`,
+        "Content-Disposition": `attachment; filename="easyclip-events-${stamp}-${from ? `from-${from}` : `${days}d`}${platform ? `-${platform}` : ""}.json"`,
         "Cache-Control": "no-store",
       },
     });

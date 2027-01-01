@@ -1,18 +1,30 @@
-import { EVENTS_TABLE, FUNNEL_STEPS } from "@/lib/analytics";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
 import { FEATURE_USAGE_EVENTS, buildFeatureUsage } from "@/lib/feature-usage";
-import { fetchEvents, resolveBaseline, windowStart } from "@/lib/retention";
+import {
+  countEvents,
+  fetchEvents,
+  platformParam,
+  resolveBaseline,
+  storeRows,
+  windowStart,
+  withShares,
+  type EventRow,
+  type EventTotal,
+} from "@/lib/retention";
 import { fetchSubscriptionStats } from "@/lib/subscription-stats";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
-type TotalRow = { event: string; events: number; installs: number };
-type DailyRow = { day: string; event: string; events: number; installs: number };
+/** In place of an SQL count this request does not use. */
+const NOT_ASKED = { data: null, error: null };
 
 /**
- * GET /api/analytics?days=30&platform=ios — dashboard aggregates.
+ * GET /api/analytics?days=30&platform=ios&store=1 — dashboard aggregates.
+ * With `store=1` the events of store installs only (`installSources` still
+ * lists every source).
  * Requires DASHBOARD_SECRET (x-dashboard-secret header).
  */
 export async function GET(request: Request) {
@@ -24,37 +36,30 @@ export async function GET(request: Request) {
   }
   const url = new URL(request.url);
   const days = Math.min(365, Math.max(1, Number(url.searchParams.get("days")) || 30));
-  const platformParam = url.searchParams.get("platform");
-  const platform = platformParam === "ios" || platformParam === "android" ? platformParam : null;
+  const platform = platformParam(url);
+  const storeOnly = url.searchParams.get("store") === "1";
   // Saved "기준일" (or `from=`): count only from this date.
   const { baseline, from } = await resolveBaseline(url);
   const since = new Date(windowStart(days, baseline)).toISOString();
 
   const db = getSupabaseAdmin();
-  let firstOpens = db
-    .from(EVENTS_TABLE)
-    .select("install_id, props")
-    .eq("event", "first_open")
-    .gte("created_at", since)
-    .limit(50000);
-  if (platform) firstOpens = firstOpens.eq("platform", platform);
-  const [totals, daily, sources, usageRows, subscriptions] = await Promise.all([
-    db.rpc("aveditor_event_totals", { p_since: since, p_platform: platform }),
-    db.rpc("aveditor_event_daily", { p_since: since, p_platform: platform }),
-    firstOpens,
+  const [totals, daily, usageRows, subscriptions] = await Promise.all([
+    storeOnly ? NOT_ASKED : db.rpc("aveditor_event_totals", { p_since: since, p_platform: platform }),
+    storeOnly ? NOT_ASKED : db.rpc("aveditor_event_daily", { p_since: since, p_platform: platform }),
     // Tried in a panel vs. kept in exported videos (people, not taps).
-    fetchEvents({ since, platform, events: FEATURE_USAGE_EVENTS }).catch((e: unknown) => ({
-      rows: [],
-      truncated: false,
-      error: String(e),
-    })),
+    // The store count needs every event, so there a failed read is an error.
+    fetchEvents({
+      since,
+      platform,
+      events: storeOnly ? undefined : [...FEATURE_USAGE_EVENTS, "first_open"],
+    }).catch((e: unknown) => ({ rows: [], truncated: false, error: String(e) })),
     fetchSubscriptionStats({ since, platform }).catch((e: unknown) => {
       console.error("[analytics] subscriptions:", e);
       return null;
     }),
   ]);
 
-  const failed = [totals, daily, sources].find((r) => r.error);
+  const failed = [totals, daily].find((r) => r.error);
   if (failed?.error) {
     const missing = /function|relation|does not exist|schema cache/i.test(failed.error.message);
     return Response.json(
@@ -66,24 +71,32 @@ export async function GET(request: Request) {
     );
   }
 
+  const readError = "error" in usageRows ? usageRows.error : null;
+  if (storeOnly && readError) {
+    return Response.json({ error: "query_failed", message: readError }, { status: 500 });
+  }
+  const rows = storeOnly ? storeRows(usageRows.rows) : usageRows.rows;
+  const counts = storeOnly
+    ? countEvents(withShares(rows))
+    : {
+        totals: (totals.data ?? []) as EventTotal[],
+        daily: (daily.data ?? []) as (EventTotal & { day: string })[],
+      };
+
   return Response.json(
     {
       days,
       platform,
       since,
       from,
-      funnel: FUNNEL_STEPS,
-      totals: (totals.data ?? []) as TotalRow[],
-      daily: (daily.data ?? []) as DailyRow[],
+      ...counts,
       usage: {
-        ...buildFeatureUsage(usageRows.rows),
+        ...buildFeatureUsage(rows),
         truncated: usageRows.truncated,
-        error: "error" in usageRows ? usageRows.error : null,
+        error: readError,
       },
       subscriptions,
-      installSources: countInstallSources(
-        (sources.data ?? []) as { install_id: string; props: Record<string, unknown> | null }[],
-      ),
+      installSources: countInstallSources(usageRows.rows.filter((row) => row.event === "first_open")),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -93,9 +106,7 @@ export async function GET(request: Request) {
  * New installs (first_open devices) by where the app came from. Builds
  * before the app sent `installer` show as `unknown`.
  */
-function countInstallSources(
-  rows: { install_id: string; props: Record<string, unknown> | null }[],
-): Record<string, number> {
+function countInstallSources(rows: EventRow[]): Record<string, number> {
   const seen = new Map<string, string>();
   for (const row of rows) {
     const raw = row.props?.installer;

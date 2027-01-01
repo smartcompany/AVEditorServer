@@ -4,15 +4,9 @@ import { useState } from "react";
 import { ui } from "./ui";
 
 export type CurvePoint = { day: number; eligible: number; returned: number };
-export type Platform = "all" | "ios" | "android";
 export type CohortRow = { day: string; installs: number; days?: (number | null)[] };
 
-/** Categorical slots 1–3 for the dark surface (validated: dataviz palette). */
-const SERIES: { key: Platform; label: string; color: string }[] = [
-  { key: "all", label: "전체", color: "#338ced" },
-  { key: "ios", label: "iOS", color: "#e76624" },
-  { key: "android", label: "Android", color: "#00a888" },
-];
+const LINE = "#338ced";
 const SURFACE = "#151923";
 const TEXT = "#f4f6fb";
 const TEXT_2 = "#8b93a7";
@@ -37,15 +31,12 @@ function niceAxis(peak: number): { top: number; step: number } {
 const pctText = (v: number) => `${(v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
 
 /** Day-N retention line chart, like Firebase's retention view. */
-export function RetentionCurve({ curve }: { curve: Record<Platform, CurvePoint[]> }) {
+export function RetentionCurve({ points }: { points: CurvePoint[] }) {
   const [hover, setHover] = useState<number | null>(null);
-  const series = SERIES.filter((s) => curve[s.key]?.some(drawn));
-  const days = curve.all.length - 1;
+  const line = points.filter(drawn);
+  const days = points.length - 1;
   // Day 0 is always 100%; scale to the highest later day so the tail is readable.
-  const peak = Math.max(
-    0.01,
-    ...series.flatMap((s) => curve[s.key].filter(drawn).map((p) => rate(p) ?? 0)),
-  );
+  const peak = Math.max(0.01, ...line.map((p) => rate(p) ?? 0));
   const { top, step } = niceAxis(peak * 1.1);
 
   const W = 720;
@@ -58,40 +49,15 @@ export function RetentionCurve({ curve }: { curve: Record<Platform, CurvePoint[]
   const y = (v: number) => T + (H - T - B) * (1 - Math.min(v, top) / top);
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
 
-  const lines = series.map((s) => {
-    const pts = curve[s.key].filter(drawn);
-    const d = pts.map((p, i) => `${i ? "L" : "M"}${x(p.day)},${y(rate(p)!)}`).join("");
-    return { ...s, pts, d };
-  });
-  // End labels: nudge apart when two lines finish close together.
-  const ends = lines
-    .filter((l) => l.pts.length)
-    .map((l) => ({ ...l, ly: y(rate(l.pts[l.pts.length - 1])!) }))
-    .sort((a, b) => a.ly - b.ly);
-  for (let i = 1; i < ends.length; i++) {
-    if (ends[i].ly - ends[i - 1].ly < 14) ends[i].ly = ends[i - 1].ly + 14;
+  if (!line.length) {
+    return <p style={ui.muted}>다음 날을 맞은 설치가 아직 {MIN_ELIGIBLE}대가 안 돼요.</p>;
   }
-  // Keep the end labels above the day axis.
-  for (let i = ends.length - 1; i >= 0; i--) {
-    const floor = H - B - 6 - (ends.length - 1 - i) * 14;
-    if (ends[i].ly > floor) ends[i].ly = floor;
-  }
-
-  if (!series.length) {
-    return <p style={ui.muted}>다음 날을 맞은 설치가 아직 {MIN_ELIGIBLE}명이 안 돼요.</p>;
-  }
+  const path = line.map((p, i) => `${i ? "L" : "M"}${x(p.day)},${y(rate(p)!)}`).join("");
+  const last = line[line.length - 1];
+  const hovered = line.find((p) => p.day === hover);
 
   return (
     <div style={{ position: "relative" }}>
-      <div style={{ display: "flex", gap: 14, fontSize: 12, color: TEXT_2, margin: "0 0 6px" }}>
-        {series.map((s) => (
-          <span key={s.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 14, height: 2, background: s.color, borderRadius: 1 }} />
-            {s.label}
-          </span>
-        ))}
-        <span>· 1일째부터 (0일째는 항상 100%) · 설치 {MIN_ELIGIBLE}명 미만인 날은 빼요</span>
-      </div>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         style={{ width: "100%", maxWidth: W, display: "block" }}
@@ -123,37 +89,29 @@ export function RetentionCurve({ curve }: { curve: Record<Platform, CurvePoint[]
         {hover != null ? (
           <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke={TEXT_2} strokeWidth={1} />
         ) : null}
-        {/* "전체" drawn last, on top: with one platform it is the same line. */}
-        {[...lines].reverse().map((l) => (
-          <path key={l.key} d={l.d} fill="none" stroke={l.color} strokeWidth={2} strokeLinejoin="round" />
-        ))}
-        {lines.map((l) =>
-          l.pts
-            .filter((p) => p.day === hover)
-            .map((p) => (
-              <circle
-                key={`${l.key}${p.day}`}
-                cx={x(p.day)}
-                cy={y(rate(p)!)}
-                r={4.5}
-                fill={l.color}
-                stroke={SURFACE}
-                strokeWidth={2}
-              />
-            )),
-        )}
-        {ends.map((l) => (
-          <text key={l.key} x={x(l.pts[l.pts.length - 1].day) + 8} y={l.ly + 4} fill={TEXT} fontSize={11}>
-            {l.label} {pctText(rate(l.pts[l.pts.length - 1])!)}
-          </text>
-        ))}
+        <path d={path} fill="none" stroke={LINE} strokeWidth={2} strokeLinejoin="round" />
+        {/* A single day has no line to draw. */}
+        {line.length === 1 ? <circle cx={x(last.day)} cy={y(rate(last)!)} r={4.5} fill={LINE} /> : null}
+        {hovered ? (
+          <circle
+            cx={x(hovered.day)}
+            cy={y(rate(hovered)!)}
+            r={4.5}
+            fill={LINE}
+            stroke={SURFACE}
+            strokeWidth={2}
+          />
+        ) : null}
+        <text x={x(last.day) + 8} y={y(rate(last)!) + 4} fill={TEXT} fontSize={11}>
+          {pctText(rate(last)!)}
+        </text>
       </svg>
-      {hover != null ? (
+      {hovered ? (
         <div
           style={{
             position: "absolute",
             top: 28,
-            left: `${(Math.min(x(hover), W - R - 150) / W) * 100}%`,
+            left: `${(Math.min(x(hovered.day), W - R - 150) / W) * 100}%`,
             background: "#0b0d12",
             border: `1px solid ${GRID}`,
             borderRadius: 8,
@@ -164,19 +122,14 @@ export function RetentionCurve({ curve }: { curve: Record<Platform, CurvePoint[]
             whiteSpace: "nowrap",
           }}
         >
-          <div style={{ color: TEXT_2, marginBottom: 2 }}>설치 {hover}일째</div>
-          {lines.map((l) => {
-            const p = curve[l.key][hover];
-            const v = p ? rate(p) : null;
-            return (
-              <div key={l.key} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 4, background: l.color }} />
-                {l.label} {v == null ? "–" : `${pctText(v)} (${p.returned}/${p.eligible})`}
-              </div>
-            );
-          })}
+          <span style={{ color: TEXT_2 }}>{hovered.day}일째</span> {pctText(rate(hovered)!)} (
+          {hovered.returned}/{hovered.eligible})
         </div>
       ) : null}
+      <p style={ui.muted}>
+        그날을 맞은 설치만으로 계산해요. 설치가 {MIN_ELIGIBLE}대 미만인 날은 빼고, 대수가 적은 뒷날은 크게
+        흔들릴 수 있어요.
+      </p>
     </div>
   );
 }

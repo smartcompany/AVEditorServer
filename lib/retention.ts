@@ -44,6 +44,12 @@ export async function resolveBaseline(
   return { baseline: parseBaseline(from), from: parseBaseline(from) != null ? from : null };
 }
 
+/** `?platform=ios|android` of a dashboard request; anything else = all. */
+export function platformParam(url: URL): "ios" | "android" | null {
+  const value = url.searchParams.get("platform");
+  return value === "ios" || value === "android" ? value : null;
+}
+
 /** The later of "last [days] days" and the baseline date. */
 export function windowStart(days: number, baseline: number | null): number {
   const start = Date.now() - days * 86_400_000;
@@ -51,6 +57,7 @@ export function windowStart(days: number, baseline: number | null): number {
 }
 
 const PAGE = 1000;
+const PAGES_AT_ONCE = 5;
 export const MAX_ROWS = 200_000;
 
 /** Raw events since [since] (oldest first), paged past PostgREST's cap. */
@@ -67,25 +74,125 @@ export async function fetchEvents(opts: {
 }): Promise<{ rows: EventRow[]; truncated: boolean }> {
   const db = getSupabaseAdmin();
   const limit = Math.min(opts.limit ?? MAX_ROWS, MAX_ROWS);
-  const rows: EventRow[] = [];
-  for (let from = 0; from < limit; from += PAGE) {
+  return readPages(limit, async (from, to) => {
     let q = db
       .from(EVENTS_TABLE)
       .select("install_id, platform, app_version, event, props, created_at")
       .gte("created_at", opts.since)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, Math.min(from + PAGE, limit) - 1);
+      .range(from, to);
     if (opts.until) q = q.lte("created_at", opts.until);
     if (opts.platform) q = q.eq("platform", opts.platform);
     if (opts.events?.length) q = q.in("event", [...opts.events]);
     if (opts.install) q = q.eq("install_id", opts.install);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
-    rows.push(...((data ?? []) as EventRow[]));
-    if (!data || data.length < PAGE) return { rows, truncated: false };
+    return (data ?? []) as EventRow[];
+  });
+}
+
+/**
+ * Rows 0…[limit] in order, a few pages at a time; ends at the first page
+ * that is not full. [readPage] takes the first and last row number.
+ */
+export async function readPages<T>(
+  limit: number,
+  readPage: (from: number, to: number) => Promise<T[]>,
+): Promise<{ rows: T[]; truncated: boolean }> {
+  const rows: T[] = [];
+  // The first page alone: most small questions need no second one.
+  for (let from = 0, count = 1; from < limit; from += count * PAGE, count = PAGES_AT_ONCE) {
+    const starts = Array.from({ length: count }, (_, i) => from + i * PAGE).filter((n) => n < limit);
+    const pages = await Promise.all(starts.map((n) => readPage(n, Math.min(n + PAGE, limit) - 1)));
+    for (const page of pages) {
+      rows.push(...page);
+      if (page.length < PAGE) return { rows, truncated: false };
+    }
   }
   return { rows, truncated: true };
+}
+
+/** `installer` of a real install; the rest are test builds and old versions. */
+export function isStoreInstaller(installer: unknown): boolean {
+  return installer === "app_store" || installer === "play";
+}
+
+/**
+ * Only the rows of devices that got the app from a store. The app names its
+ * source on `first_open` and `app_open`; the newest one counts, so a device
+ * from before that was sent is in once it has updated. [rows] oldest first.
+ */
+export function storeRows(rows: EventRow[]): EventRow[] {
+  const installers = new Map<string, unknown>();
+  for (const row of rows) {
+    if (row.event !== "first_open" && row.event !== "app_open") continue;
+    const installer = row.props?.installer;
+    if (installer != null) installers.set(row.install_id, installer);
+  }
+  return rows.filter((row) => isStoreInstaller(installers.get(row.install_id)));
+}
+
+/** Where a finished video went; null = this row is not a share. */
+function sharedTo(row: EventRow): "youtube" | "instagram" | "tiktok" | "other" | "saved" | null {
+  const p = row.props ?? {};
+  switch (row.event) {
+    case "youtube_upload_completed":
+      return "youtube";
+    case "tiktok_post_completed":
+      return "tiktok";
+    case "album_saved":
+      return "saved";
+    case "share_more_tap":
+      return "other";
+    // Another app took the video; what happens there is not known.
+    case "share_handoff":
+      if (p.opened !== true) return null;
+      if (p.target === "file") return "saved";
+      return p.target === "instagram" || p.target === "tiktok" ? p.target : "other";
+    default:
+      return null;
+  }
+}
+
+/**
+ * [rows] plus one `shared_<place>` row per share, and `shared_out` for every
+ * share that left the phone (not a saved file).
+ */
+export function withShares(rows: EventRow[]): EventRow[] {
+  return rows.flatMap((row) => {
+    const place = sharedTo(row);
+    if (!place) return [row];
+    const share = { ...row, event: `shared_${place}` };
+    return place === "saved" ? [row, share] : [row, share, { ...row, event: "shared_out" }];
+  });
+}
+
+export type EventTotal = { event: string; events: number; installs: number };
+
+/** Times and devices per event, over the range and per UTC day (as the SQL
+ * functions in supabase/aveditor_analytics.sql count them). */
+export function countEvents(rows: EventRow[]): {
+  totals: EventTotal[];
+  daily: (EventTotal & { day: string })[];
+} {
+  const totals = new Map<string, { event: string; events: number; ids: Set<string> }>();
+  const daily = new Map<string, { day: string; event: string; events: number; ids: Set<string> }>();
+  for (const { event, install_id, created_at } of rows) {
+    const day = new Date(created_at).toISOString().slice(0, 10);
+    const total = totals.get(event) ?? { event, events: 0, ids: new Set<string>() };
+    const ofDay = daily.get(`${day} ${event}`) ?? { day, event, events: 0, ids: new Set<string>() };
+    totals.set(event, total);
+    daily.set(`${day} ${event}`, ofDay);
+    for (const count of [total, ofDay]) {
+      count.events++;
+      count.ids.add(install_id);
+    }
+  }
+  return {
+    totals: [...totals.values()].map(({ ids, ...t }) => ({ ...t, installs: ids.size })),
+    daily: [...daily.values()].map(({ ids, ...d }) => ({ ...d, installs: ids.size })),
+  };
 }
 
 /** Editing actions: any of these means the user really edited. */
@@ -143,7 +250,6 @@ type FunnelKey = (typeof FUNNEL)[number]["key"];
 type InstallTrack = {
   id: string;
   platform: string;
-  installer: string;
   firstAt: number;
   lastAt: number;
   lastEvent: string;
@@ -253,7 +359,7 @@ export type RetentionReport = ReturnType<typeof buildRetention>;
  */
 export function buildRetention(
   rows: EventRow[],
-  opts: { cohortSince: number; now?: number; churnDays?: number; storeOnly?: boolean },
+  opts: { cohortSince: number; now?: number; churnDays?: number },
 ) {
   const now = opts.now ?? Date.now();
   const churnMs = (opts.churnDays ?? 3) * DAY;
@@ -278,7 +384,6 @@ export function buildRetention(
       t = {
         id: row.install_id,
         platform: row.platform ?? "unknown",
-        installer: str(props.installer) ?? "unknown",
         firstAt: at,
         lastAt: at,
         lastEvent: "first_open",
@@ -396,12 +501,8 @@ export function buildRetention(
     }
   }
 
-  // Cohort: first runs inside the window (optionally store installs only).
-  const cohort = [...tracks.values()].filter(
-    (t) =>
-      t.firstAt >= opts.cohortSince &&
-      (!opts.storeOnly || t.installer === "app_store" || t.installer === "play"),
-  );
+  // Cohort: first runs inside the window.
+  const cohort = [...tracks.values()].filter((t) => t.firstAt >= opts.cohortSince);
   const inCohort = new Set(cohort.map((t) => t.id));
   for (const t of cohort) {
     const firstDay = dayIndex(t.firstAt);
