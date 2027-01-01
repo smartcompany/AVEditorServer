@@ -2,6 +2,7 @@ import { EVENTS_TABLE, FUNNEL_STEPS } from "@/lib/analytics";
 import { authorizeDashboard } from "@/lib/dashboard-auth";
 import { FEATURE_USAGE_EVENTS, buildFeatureUsage } from "@/lib/feature-usage";
 import { fetchEvents, resolveBaseline, windowStart } from "@/lib/retention";
+import { fetchSubscriptionStats } from "@/lib/subscription-stats";
 import { getSupabaseAdmin, hasSupabaseConfig } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
     .gte("created_at", since)
     .limit(50000);
   if (platform) firstOpens = firstOpens.eq("platform", platform);
-  const [totals, daily, sources, usageRows] = await Promise.all([
+  const [totals, daily, sources, usageRows, subscriptions] = await Promise.all([
     db.rpc("aveditor_event_totals", { p_since: since, p_platform: platform }),
     db.rpc("aveditor_event_daily", { p_since: since, p_platform: platform }),
     firstOpens,
@@ -47,6 +48,10 @@ export async function GET(request: Request) {
       truncated: false,
       error: String(e),
     })),
+    fetchSubscriptionStats({ since, platform }).catch((e: unknown) => {
+      console.error("[analytics] subscriptions:", e);
+      return null;
+    }),
   ]);
 
   const failed = [totals, daily, sources].find((r) => r.error);
@@ -75,6 +80,7 @@ export async function GET(request: Request) {
         truncated: usageRows.truncated,
         error: "error" in usageRows ? usageRows.error : null,
       },
+      subscriptions,
       installSources: countInstallSources(
         (sources.data ?? []) as { install_id: string; props: Record<string, unknown> | null }[],
       ),

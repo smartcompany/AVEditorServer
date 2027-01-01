@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+
+import type { SubscriptionStats } from "@/lib/subscription-stats";
+
 import AdSettingsPanel from "./AdSettingsPanel";
 import RetentionPanel from "./RetentionPanel";
 import { ui } from "./ui";
@@ -67,11 +70,16 @@ type AnalyticsData = {
   usage?: Usage;
   /** New installs by source (`app_store`, `play`, `testflight`, …). */
   installSources?: Record<string, number>;
+  /** Store-checked subscriptions without test purchases; null = not read. */
+  subscriptions: SubscriptionStats | null;
 };
 
 type Props = {
   mode: "revenue" | "funnel";
 };
+
+/** Row of the paid subscriptions in the daily table. */
+const PAID_SUBSCRIPTION = "paid_subscription";
 
 const RANGES = [7, 30, 90] as const;
 
@@ -167,6 +175,15 @@ export default function AnalyticsTab({ mode }: Props) {
       const day = String(row.day).slice(0, 10);
       if (!byDay.has(day)) byDay.set(day, new Map());
       byDay.get(day)!.set(row.event, row);
+    }
+    for (const { day, count, people } of data?.subscriptions?.daily ?? []) {
+      if (!byDay.has(day)) byDay.set(day, new Map());
+      byDay.get(day)!.set(PAID_SUBSCRIPTION, {
+        day,
+        event: PAID_SUBSCRIPTION,
+        events: count,
+        installs: people,
+      });
     }
     return [...byDay.entries()].sort(([a], [b]) => (a < b ? 1 : -1));
   }, [data]);
@@ -274,7 +291,7 @@ export default function AnalyticsTab({ mode }: Props) {
     const choiceAd = ev("premium_choice_ad");
     const choiceStrip = ev("premium_choice_strip");
     const paywall = ev("paywall_open");
-    const purchases = ev("purchase_success");
+    const subs = data.subscriptions;
     const adOk = ev("ad_unlock_success");
     const adFail = ev("ad_unlock_failed");
     const choiceClose = ev("premium_choice_close");
@@ -285,7 +302,15 @@ export default function AnalyticsTab({ mode }: Props) {
         {header}
         <AdSettingsPanel />
         <div style={ui.cards}>
-          <Card label="구독 성공" value={purchases} sub={`${inst("purchase_success")}명 · 페이월 대비 ${pct(purchases, paywall)}`} />
+          <Card
+            label="구독 (실제 결제)"
+            value={subs?.paid ?? "–"}
+            sub={
+              subs
+                ? `${subs.paidPeople}명 · 환불·회수 ${subs.refunded}건 · 페이월 대비 ${pct(subs.paid, paywall)} · 테스트 결제 ${subs.test}건 제외`
+                : "구독 기록을 불러오지 못했습니다"
+            }
+          />
           <Card label="광고로 잠금 해제" value={adOk} sub={`${inst("ad_unlock_success")}명 · 실패/스킵 ${adFail}`} />
           <Card label="Pro 선택 화면 노출" value={sheet} sub={`${inst("premium_sheet_shown")}명`} />
           <Card label="페이월 열림" value={paywall} sub={`${inst("paywall_open")}명`} />
@@ -337,7 +362,7 @@ export default function AnalyticsTab({ mode }: Props) {
               ["premium_choice_strip", "빼고 저장"],
               ["ad_unlock_success", "광고 완료"],
               ["paywall_open", "페이월"],
-              ["purchase_success", "구독"],
+              [PAID_SUBSCRIPTION, "구독 (실제)"],
             ]}
           />
         </div>
@@ -445,7 +470,7 @@ export default function AnalyticsTab({ mode }: Props) {
   );
 }
 
-function Card({ label, value, sub }: { label: string; value: number; sub?: string }) {
+function Card({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
   return (
     <div style={ui.card}>
       <div style={ui.cardLabel}>{label}</div>
