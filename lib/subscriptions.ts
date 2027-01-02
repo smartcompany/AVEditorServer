@@ -307,8 +307,6 @@ export function bestActiveTier(
 
 /** A lapsed subscription can still come back this long (billing retry). */
 const RECHECK_DAYS = 60;
-/** The app asks often; the store is asked at most this often per row. */
-const RECHECK_PAUSE_MS = 60_000;
 const RECHECK_TIMEOUT_MS = 4_000;
 const RECHECK_MAX_ROWS = 2;
 
@@ -324,9 +322,7 @@ export function rowsToRecheck(
         row.status !== "refunded" &&
         row.status !== "revoked" &&
         row.expires_at != null &&
-        new Date(row.expires_at).getTime() > since &&
-        now.getTime() - new Date(row.last_verified_at).getTime() >
-          RECHECK_PAUSE_MS,
+        new Date(row.expires_at).getTime() > since,
     )
     .sort((a, b) => b.expires_at!.localeCompare(a.expires_at!))
     .slice(0, RECHECK_MAX_ROWS);
