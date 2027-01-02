@@ -8,7 +8,12 @@ import {
   findAccountByUid,
   type CreditAccount,
 } from "@/lib/credit-accounts";
+import {
+  currentAppleSubscription,
+  isOlderAppleTransaction,
+} from "@/lib/apple-iap";
 import type { PlanTier } from "@/lib/credits";
+import { verifyGoogleSubscription } from "@/lib/google-iap";
 import { getPlansConfig } from "@/lib/plans-config-store";
 import type { PlanConfigItem, PlansConfig } from "@/lib/plans-config";
 
@@ -130,13 +135,6 @@ export async function upsertSubscription(
     throw new Error("owner_required");
   }
 
-  const expiresAt =
-    input.expiresAt == null
-      ? null
-      : input.expiresAt instanceof Date
-        ? input.expiresAt.toISOString()
-        : input.expiresAt;
-
   // Preserve any existing owner fields when webhook updates omit one side.
   const existing = await findSubscriptionByStoreIdentity(
     input.platform,
@@ -144,6 +142,32 @@ export async function upsertSubscription(
   );
   const firebaseUid = input.firebaseUid ?? existing?.firebase_uid ?? null;
   const deviceKey = input.deviceKey ?? existing?.device_key ?? null;
+
+  const inputExpiresAt =
+    input.expiresAt instanceof Date
+      ? input.expiresAt.toISOString()
+      : (input.expiresAt ?? null);
+  // News of an earlier period only says who owns the subscription.
+  const state =
+    existing &&
+    input.platform === "ios" &&
+    isOlderAppleTransaction(input.raw, existing.raw)
+      ? {
+          product_id: existing.product_id,
+          tier: existing.tier,
+          status: existing.status,
+          expires_at: existing.expires_at,
+          environment: existing.environment,
+          raw: existing.raw,
+        }
+      : {
+          product_id: input.productId,
+          tier,
+          status: input.status,
+          expires_at: inputExpiresAt,
+          environment: input.environment ?? null,
+          raw: input.raw ?? null,
+        };
 
   const sb = getSupabaseAdmin();
   const now = new Date().toISOString();
@@ -154,15 +178,10 @@ export async function upsertSubscription(
         firebase_uid: firebaseUid,
         device_key: deviceKey,
         platform: input.platform,
-        product_id: input.productId,
-        tier,
+        ...state,
         store_identity: input.storeIdentity,
         original_transaction_id: input.originalTransactionId ?? null,
         purchase_token: input.purchaseToken ?? null,
-        status: input.status,
-        expires_at: expiresAt,
-        environment: input.environment ?? null,
-        raw: input.raw ?? null,
         last_verified_at: now,
         updated_at: now,
       },
@@ -286,6 +305,109 @@ export function bestActiveTier(
   return best;
 }
 
+/** A lapsed subscription can still come back this long (billing retry). */
+const RECHECK_DAYS = 60;
+/** The app asks often; the store is asked at most this often per row. */
+const RECHECK_PAUSE_MS = 60_000;
+const RECHECK_TIMEOUT_MS = 4_000;
+const RECHECK_MAX_ROWS = 2;
+
+/** Ended rows worth asking the store about again, latest first. */
+export function rowsToRecheck(
+  rows: SubscriptionRow[],
+  now = new Date(),
+): SubscriptionRow[] {
+  const since = now.getTime() - RECHECK_DAYS * 24 * 60 * 60 * 1000;
+  return rows
+    .filter(
+      (row) =>
+        row.status !== "refunded" &&
+        row.status !== "revoked" &&
+        row.expires_at != null &&
+        new Date(row.expires_at).getTime() > since &&
+        now.getTime() - new Date(row.last_verified_at).getTime() >
+          RECHECK_PAUSE_MS,
+    )
+    .sort((a, b) => b.expires_at!.localeCompare(a.expires_at!))
+    .slice(0, RECHECK_MAX_ROWS);
+}
+
+/** Asks the store for [row] as it is now and saves the answer. */
+async function recheckWithStore(row: SubscriptionRow): Promise<void> {
+  const owner = { firebaseUid: row.firebase_uid, deviceKey: row.device_key };
+  if (row.platform === "ios") {
+    const current = await currentAppleSubscription(
+      row.original_transaction_id ?? row.store_identity,
+      row.environment,
+    );
+    if (!current) return;
+    await upsertSubscription({
+      ...owner,
+      platform: "ios",
+      productId: current.productId,
+      storeIdentity: row.store_identity,
+      originalTransactionId: current.originalTransactionId,
+      status: current.status,
+      expiresAt: current.expiresAt,
+      environment: current.environment,
+      raw: current.raw,
+    });
+    return;
+  }
+  const token = row.purchase_token ?? row.store_identity;
+  const current = await verifyGoogleSubscription({
+    productId: row.product_id,
+    purchaseToken: token,
+  });
+  await upsertSubscription({
+    ...owner,
+    platform: "android",
+    productId: current.productId,
+    storeIdentity: row.store_identity,
+    purchaseToken: token,
+    originalTransactionId: current.orderId,
+    status: current.status,
+    expiresAt: current.expiresAt,
+    environment: current.environment,
+    raw: current.raw,
+  });
+}
+
+/**
+ * A renewal reaches the server by a store notification or the app's next
+ * receipt, and either can be missing: before calling a subscriber free, ask
+ * the store. True when something was asked. A store that does not answer
+ * leaves the rows as they are.
+ */
+async function recheckLapsed(rows: SubscriptionRow[]): Promise<boolean> {
+  const due = rowsToRecheck(rows);
+  await Promise.all(
+    due.map(async (row) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          recheckWithStore(row),
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("store_timeout")),
+              RECHECK_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } catch (e) {
+        console.warn(
+          "[subscriptions recheck]",
+          row.platform,
+          e instanceof Error ? e.message : e,
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+  return due.length > 0;
+}
+
 async function applyPlanTierToAccount(
   account: CreditAccount,
   planTier: PlanTier,
@@ -324,8 +446,12 @@ export async function syncPlanTierForOwner(opts: {
   const firebaseUid = opts.firebaseUid?.trim() || null;
   const deviceKey =
     firebaseUid && !opts.signedIn ? null : opts.deviceKey?.trim() || null;
-  const rows = await listSubscriptionsForOwner({ firebaseUid, deviceKey });
+  let rows = await listSubscriptionsForOwner({ firebaseUid, deviceKey });
   let planTier = bestActiveTier(rows);
+  if (planTier === "free" && opts.signedIn && (await recheckLapsed(rows))) {
+    rows = await listSubscriptionsForOwner({ firebaseUid, deviceKey });
+    planTier = bestActiveTier(rows);
+  }
 
   let account: CreditAccount | null = null;
   if (deviceKey && firebaseUid) {

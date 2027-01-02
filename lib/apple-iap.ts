@@ -397,6 +397,35 @@ export async function resolveAppleSubscription(
   return verified;
 }
 
+/** What Apple says now about a subscription the server already knows. */
+export async function currentAppleSubscription(
+  originalTransactionId: string,
+  environment: string | null,
+): Promise<AppleVerifiedSubscription | null> {
+  return fetchAppleSubscriptionStatuses(
+    originalTransactionId,
+    environment === "Sandbox" ? "Sandbox" : "Production",
+  );
+}
+
+/**
+ * Whether [incoming] is about an earlier billing period than [stored] (raw
+ * transactions). Apple repeats old notifications and the phone hands over old
+ * receipts: written last, they would end a subscription that is running.
+ */
+export function isOlderAppleTransaction(
+  incoming: unknown,
+  stored: unknown,
+): boolean {
+  const bought = (raw: unknown) => {
+    const date = (raw as { purchaseDate?: unknown } | null)?.purchaseDate;
+    return typeof date === "number" ? date : null;
+  };
+  const next = bought(incoming);
+  const known = bought(stored);
+  return next != null && known != null && next < known;
+}
+
 export type AppleNotification = {
   notificationType?: string;
   subtype?: string;
