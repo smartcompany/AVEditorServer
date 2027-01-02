@@ -34,6 +34,8 @@ export const ANALYTICS_EVENTS = [
   "editor_loaded",
   "editor_load_failed",
   "editor_exit",
+  // the app was left from the editor, with what was done there so far
+  "editor_left",
   "split_applied",
   "segment_deleted",
   "undo",
