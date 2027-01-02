@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "./supabase";
 import {
   costFor,
@@ -13,6 +14,15 @@ import {
   isCalendarGrantKey,
   subscriptionGrantKey,
 } from "./credit-grant-period";
+import {
+  endedLots,
+  MONTHLY_GRANT,
+  MOVED_GRANT,
+  PLAN_EXPIRED,
+  planLots,
+  type LedgerEntry,
+  type PlanLot,
+} from "./plan-credit-lots";
 
 export type CreditAccount = {
   id: string;
@@ -271,6 +281,69 @@ export async function bootstrapAccount(
   return ensureMonthlyGrant(account);
 }
 
+const LEDGER_PAGE = 1000;
+
+/** What is left of each monthly allotment in this account. */
+async function readPlanLots(accountId: string): Promise<PlanLot[]> {
+  const entries: LedgerEntry[] = [];
+  for (let from = 0; ; from += LEDGER_PAGE) {
+    const { data, error } = await getSupabaseAdmin()
+      .from("aveditor_credit_ledger")
+      .select("delta, reason, ref")
+      .eq("account_id", accountId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + LEDGER_PAGE - 1);
+    if (error) throw error;
+    entries.push(...(data as LedgerEntry[]));
+    if (data.length < LEDGER_PAGE) return planLots(entries);
+  }
+}
+
+/** The same id for the same removal, so the ledger takes it only once. */
+function removalId(accountId: string, lot: PlanLot): string {
+  const hex = createHash("sha256")
+    .update(`${accountId}|${lot.ref}|${lot.removals}`)
+    .digest("hex");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join("-");
+}
+
+/**
+ * Monthly credits are valid for the month they were paid for: takes away
+ * what is left of months that are over. Other credits stay.
+ *
+ * The app asks several times at once: only the request whose ledger row is
+ * accepted takes the credits.
+ */
+async function removeEndedCredits(
+  account: CreditAccount,
+): Promise<CreditAccount> {
+  if (account.balance <= 0) return account;
+  const ended = endedLots(await readPlanLots(account.id), account.balance);
+  if (ended.length === 0) return account;
+  for (const { lot, amount } of ended) {
+    const { error } = await getSupabaseAdmin()
+      .from("aveditor_credit_ledger")
+      .insert({
+        id: removalId(account.id, lot),
+        account_id: account.id,
+        delta: -amount,
+        reason: PLAN_EXPIRED,
+        ref: lot.ref,
+      });
+    if (error?.code === UNIQUE_VIOLATION) continue;
+    if (error) throw error;
+    await addToBalance(account.id, -amount);
+  }
+  return (await findAccountById(account.id)) ?? account;
+}
+
 /**
  * Once per paid billing month of the account's active store subscription,
  * add the plan's monthly allotment (see credit-grant-period.ts): monthly
@@ -279,8 +352,9 @@ export async function bootstrapAccount(
  * earns no credits. Free tier is a no-op.
  */
 export async function ensureMonthlyGrant(
-  account: CreditAccount,
+  stored: CreditAccount,
 ): Promise<CreditAccount> {
+  const account = await removeEndedCredits(stored);
   const plansConfig = await getPlansConfig();
   const amount = monthlyCreditsFor(account.plan_tier, plansConfig);
   if (amount <= 0) return account;
@@ -317,7 +391,7 @@ async function grantRecorded(key: string): Promise<boolean> {
   const { data, error } = await sb
     .from("aveditor_credit_ledger")
     .select("id")
-    .eq("reason", "monthly_grant")
+    .eq("reason", MONTHLY_GRANT)
     .eq("ref", key)
     .limit(1);
   if (error) throw error;
@@ -329,8 +403,9 @@ async function grantRecorded(key: string): Promise<boolean> {
  * cycle): they keep the calendar-month allotment.
  */
 export async function ensureCalendarMonthGrant(
-  account: CreditAccount,
+  stored: CreditAccount,
 ): Promise<CreditAccount> {
+  const account = await removeEndedCredits(stored);
   const plansConfig = await getPlansConfig();
   const amount = monthlyCreditsFor(account.plan_tier, plansConfig);
   if (amount <= 0) return account;
@@ -372,9 +447,13 @@ async function applyGrant(
       .eq("id", account.id)
       .single();
     if (readError) throw readError;
-    return current as CreditAccount;
+    const latest = current as CreditAccount;
+    // Only the balance changed: the month is still to be paid.
+    return latest.last_credit_grant_ym === account.last_credit_grant_ym
+      ? applyGrant(latest, amount, key)
+      : latest;
   }
-  if (amount > 0) await ledger(account.id, amount, "monthly_grant", key);
+  if (amount > 0) await ledger(account.id, amount, MONTHLY_GRANT, key);
   return data as CreditAccount;
 }
 
@@ -618,7 +697,17 @@ export async function accountForLogin(
     if (!moved) continue;
     if (device.balance > 0) {
       await addToBalance(byUid.id, device.balance);
-      await ledger(byUid.id, device.balance, "migrate_from_device", deviceKey);
+      // Monthly credits keep the month they are valid for.
+      let rest = device.balance;
+      for (const lot of (await readPlanLots(device.id)).reverse()) {
+        const part = Math.min(lot.left, rest);
+        if (part <= 0) break;
+        await ledger(byUid.id, part, MOVED_GRANT, lot.ref);
+        rest -= part;
+      }
+      if (rest > 0) {
+        await ledger(byUid.id, rest, "migrate_from_device", deviceKey);
+      }
     }
   }
   throw new Error("link_conflict");
@@ -627,7 +716,7 @@ export async function accountForLogin(
 /** Postgres unique_violation: another request created the row first. */
 const UNIQUE_VIOLATION = "23505";
 
-/** Adds [amount] on top of whatever the balance is by then. */
+/** Adds [amount] (or takes it, below 0) from whatever the balance is by then. */
 async function addToBalance(accountId: string, amount: number): Promise<number> {
   const sb = getSupabaseAdmin();
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -640,7 +729,10 @@ async function addToBalance(accountId: string, amount: number): Promise<number> 
     const balance = (row as { balance: number }).balance;
     const { data, error } = await sb
       .from("aveditor_credit_accounts")
-      .update({ balance: balance + amount, updated_at: new Date().toISOString() })
+      .update({
+        balance: Math.max(0, balance + amount),
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", accountId)
       .eq("balance", balance)
       .select("balance")

@@ -15,6 +15,7 @@ let nextId = 0;
 const UNIQUE: Record<string, string[][]> = {
   aveditor_credit_accounts: [["device_key"], ["firebase_uid"]],
   aveditor_subscriptions: [["platform", "store_identity"]],
+  aveditor_credit_ledger: [["id"]],
 };
 
 /** The part of PostgREST the credit code uses. */
@@ -28,7 +29,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const table = (db[name] ??= []);
   const headers = new Headers(init?.headers);
   const method = init?.method ?? "GET";
-  const reserved = new Set(["select", "order", "limit", "on_conflict", "columns"]);
+  const reserved = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);
   const match = (row: Row) =>
     [...url.searchParams].every(([k, v]) => {
       if (reserved.has(k)) return true;
@@ -76,7 +77,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     out = [row];
   }
   const limit = url.searchParams.get("limit");
-  if (limit) out = out.slice(0, Number(limit));
+  const offset = Number(url.searchParams.get("offset") ?? 0);
+  if (limit) out = out.slice(offset, offset + Number(limit));
   const single = headers.get("accept")?.includes("vnd.pgrst.object");
   if (single && out.length !== 1) {
     return new Response(
@@ -122,6 +124,23 @@ async function main() {
     ]);
     return accounts.bootstrapAccount(device);
   };
+  /** Runs [body] with the clock standing at [time]. */
+  const at = async (time: number, body: () => Promise<void>) => {
+    const RealDate = Date;
+    globalThis.Date = class extends RealDate {
+      constructor(...args: unknown[]) {
+        super(...((args.length ? args : [time]) as [number]));
+      }
+      static now() {
+        return time;
+      }
+    } as DateConstructor;
+    try {
+      await body();
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  };
   const total = () =>
     (db.aveditor_credit_accounts ?? []).reduce((n, r) => n + Number(r.balance), 0);
 
@@ -165,18 +184,86 @@ async function main() {
       await Promise.all(Array.from({ length: 5 }, () => launch("A", "new")));
       assert.equal(total(), sum);
     },
-    async "a renewal pays again, once"() {
+    async "a renewal pays again, once, and the old month's rest is gone"() {
       await accounts.linkFirebaseUid("old", "A");
-      await buy("A", "old", Date.now() + DAY);
+      const ends = Date.now() + DAY;
+      await buy("A", "old", ends);
       await signedIn("A", "old");
       await launch("A", "new");
-      const sum = total();
-      await buy("A", "old", Date.now() + 31 * DAY);
-      // Store notification: names the owner, nobody signed in.
-      await subs.syncPlanTierForOwner({ firebaseUid: "A", deviceKey: "old" });
-      await launch("A", "new");
-      await launch("A", "old");
-      assert.equal(total(), sum + monthly);
+      const other = total() - monthly;
+      await accounts.spendFeature("new", "auto_captions", 1);
+      await at(ends + 1000, async () => {
+        await buy("A", "old", ends + 30 * DAY);
+        // Store notification: names the owner, nobody signed in.
+        await subs.syncPlanTierForOwner({ firebaseUid: "A", deviceKey: "old" });
+        await launch("A", "new");
+        await launch("A", "old");
+        assert.equal(total(), other + monthly);
+      });
+    },
+    async "launches at the same time after a renewal lose nothing"() {
+      await accounts.linkFirebaseUid("old", "A");
+      const other = total();
+      const ends = Date.now() + DAY;
+      await buy("A", "old", ends);
+      await signedIn("A", "old");
+      await at(ends + 1000, async () => {
+        await buy("A", "old", ends + 30 * DAY);
+        await Promise.all(Array.from({ length: 6 }, () => launch("A", "old")));
+        assert.equal(total(), other + monthly);
+      });
+    },
+    async "an annual plan's credits are valid a month each"() {
+      await accounts.linkFirebaseUid("phone", "A");
+      const other = total();
+      const start = Date.now();
+      await buy("A", "phone", start + 365 * DAY);
+      await signedIn("A", "phone");
+      for (const days of [40, 80, 200]) {
+        await at(start + days * DAY, async () => {
+          assert.equal((await launch("A", "phone")).balance, other + monthly);
+        });
+      }
+    },
+    async "credits that are not the plan's stay, and are spent last"() {
+      await accounts.linkFirebaseUid("phone", "A");
+      const ends = Date.now() + DAY;
+      await buy("A", "phone", ends);
+      const { account } = await signedIn("A", "phone");
+      const own = 70;
+      account!.balance += own;
+      db.aveditor_credit_accounts!.find((r) => r.id === account!.id)!.balance = account!.balance;
+      db.aveditor_credit_ledger!.push({
+        id: "own", account_id: account!.id, delta: own, reason: "ad_reward",
+        ref: null, created_at: new Date().toISOString(),
+      });
+      const before = account!.balance - monthly;
+      const { cost } = await accounts.spendFeature("phone", "auto_captions", 1);
+      await accounts.refundFeature(account!.id, cost, "auto_captions");
+      await accounts.spendFeature("phone", "auto_captions", 1);
+      await at(ends + 1000, async () => {
+        assert.equal((await accounts.bootstrapAccount("phone")).balance, before);
+      });
+    },
+    async "credits moved into a login still end with their month"() {
+      await accounts.linkFirebaseUid("other", "A");
+      await accounts.bootstrapAccount("phone");
+      const other = total();
+      const ends = Date.now() + DAY;
+      await subs.upsertSubscription({
+        deviceKey: "phone",
+        platform: "android",
+        productId: plus.storeProductIdMonthly,
+        storeIdentity: "tx3",
+        status: "active",
+        expiresAt: new Date(ends),
+      });
+      await subs.syncPlanTierForOwner({ deviceKey: "phone" });
+      await launch("A", "phone");
+      assert.equal(total(), other + monthly);
+      await at(ends + 1000, async () => {
+        assert.equal((await launch("A", "phone")).balance, other);
+      });
     },
     async "another login on the phone leaves the first one's credits alone"() {
       await accounts.linkFirebaseUid("phone", "A");
@@ -188,14 +275,20 @@ async function main() {
       assert.equal((await launch("A", "phone")).balance, a);
       assert.equal(total(), a);
     },
-    async "expiry ends the plan and keeps the credits"() {
+    async "credits last to the end of the paid month, then go"() {
       await accounts.linkFirebaseUid("phone", "A");
-      await buy("A", "phone");
+      const other = total();
+      const ends = Date.now() + 20 * DAY;
+      await buy("A", "phone", ends);
       const had = (await signedIn("A", "phone")).account!.balance;
-      await buy("A", "phone", Date.now() - DAY);
-      const after = await signedIn("A", "phone");
-      assert.equal(after.planTier, "free");
-      assert.equal(after.account!.balance, had);
+      await at(ends - 1000, async () => {
+        assert.equal((await launch("A", "phone")).balance, had);
+      });
+      await at(ends + 1000, async () => {
+        const after = await signedIn("A", "phone");
+        assert.equal(after.planTier, "free");
+        assert.equal(after.account!.balance, other);
+      });
     },
     async "a deleted login frees its other devices"() {
       await accounts.linkFirebaseUid("old", "A");

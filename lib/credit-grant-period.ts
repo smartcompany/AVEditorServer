@@ -67,3 +67,22 @@ export function subscriptionGrantKey(
   }
   return `sub:${subscriptionId}:${expiry.toISOString()}:${monthsLeft}`;
 }
+
+const SUBSCRIPTION_KEY = /^sub:.+:(\d{4}-\d{2}-\d{2}T[\d:.]+Z):(\d+)$/;
+const NO_EXPIRY_KEY = /^sub:.+:none:(\d{4}-\d{2})$/;
+
+/**
+ * When the credits paid for [key] stop being valid: the end of the month
+ * they were paid for. Null for a key that names no month.
+ */
+export function grantEndsAt(key: string | null | undefined): Date | null {
+  if (!key) return null;
+  const subscription = SUBSCRIPTION_KEY.exec(key);
+  if (subscription) {
+    return addMonthsUtc(new Date(subscription[1]), -Number(subscription[2]));
+  }
+  const month = CALENDAR_KEY.test(key) ? key : NO_EXPIRY_KEY.exec(key)?.[1];
+  if (!month) return null;
+  const [year, number] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number, 1));
+}

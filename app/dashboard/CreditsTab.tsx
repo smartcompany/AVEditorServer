@@ -45,6 +45,8 @@ const RANGES = [7, 30, 90] as const;
 const REASON_LABELS: Record<string, string> = {
   bootstrap: "가입 시작 크레딧",
   monthly_grant: "구독 월 지급",
+  plan_expired: "한 달이 지나 사라진 크레딧",
+  migrate_plan: "기기에서 옮긴 구독 크레딧",
   ad_reward: "광고 보상",
   ad_run: "광고 보고 만들기 (하루 제한)",
   spend_feature: "기능 사용",
@@ -220,7 +222,9 @@ export default function CreditsTab() {
   }
 
   const granted = data.flow.filter((f) => f.credits > 0).reduce((s, f) => s + f.credits, 0);
-  const spent = -data.flow.filter((f) => f.credits < 0).reduce((s, f) => s + f.credits, 0);
+  const spent = -data.flow
+    .filter((f) => f.credits < 0 && f.reason !== "plan_expired")
+    .reduce((s, f) => s + f.credits, 0);
   const api = data.captionsApi;
   const captions = data.features.find((f) => f.id === "auto_captions");
 
